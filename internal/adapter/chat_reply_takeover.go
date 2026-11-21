@@ -56,3 +56,8 @@ func (r chatRepository) ResumeReply(ctx context.Context, accountID, chatID strin
 	}
 	return err
 }
+
+// AutomaticReplyGate 给发送层提供最新会话暂停状态和账号范围；不读取任何凭据。
+func (r chatRepository) AutomaticReplyGate(ctx context.Context, accountID, chatID string, observedAt int64) (bool, bool, error) {
+	return r.store.Chats.AutomaticReplyGate(ctx, accountID, chatID, observedAt)
+}

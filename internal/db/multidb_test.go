@@ -477,6 +477,20 @@ func TestMultiDB_CookiesUpsertBool(t *testing.T) {
 			if bargainEnabled, bargainErr := s.Cookies.GetAutoBargain(ctx, cid); bargainErr != nil || !bargainEnabled {
 				t.Fatalf("enabled auto_bargain=%v err=%v want true", bargainEnabled, bargainErr)
 			}
+			// proofSetting、proofErr 验证三方言确认发货凭证默认携带卡密/模板全文。
+			if proofSetting, proofErr := s.Cookies.GetConsignProofSetting(ctx, cid); proofErr != nil || proofSetting.Mode != ConsignProofModeDelivery {
+				t.Fatalf("default consign proof=%#v err=%v want delivery", proofSetting, proofErr)
+			}
+			// proofMode、proofText 是写入固定文字模式的设置值。
+			proofMode, proofText := ConsignProofModeFixed, "已通过聊天发送"
+			// updateErr 保存当前方言写入确认发货凭证设置的错误。
+			if _, updateErr := s.Cookies.UpdateSettings(ctx, cid, AccountSettingsUpdate{UserID: user.ID, ConsignProofMode: &proofMode, ConsignProofText: &proofText}); updateErr != nil {
+				t.Fatalf("update consign proof: %v", updateErr)
+			}
+			// proofSetting、proofErr 保存写入后的读取结果，中文文本必须在三方言中原样往返。
+			if proofSetting, proofErr := s.Cookies.GetConsignProofSetting(ctx, cid); proofErr != nil || proofSetting.Mode != proofMode || proofSetting.FixedText != proofText {
+				t.Fatalf("updated consign proof=%#v err=%v", proofSetting, proofErr)
+			}
 			if // err 用于本次流程后续判断的err
 			_, err := s.DB.ExecContext(ctx,
 				`UPDATE cookies SET auto_confirm=0 WHERE id=?`, cid); err != nil {
@@ -1515,6 +1529,8 @@ func TestMultiDB_LatestMigrationsDownUp(t *testing.T) {
 				t.Fatalf("set goose dialect: %v", err)
 			}
 			goose.SetBaseFS(migrationsFS)
+			// 定制表依赖官方基线，按与启动相反的顺序回滚两个来源。
+			downCustomForMigrationTest(t, tg.store.DB, tg.dialect)
 			// version、err 保存当前数据库迁移版本及读取错误。
 			version, err := goose.GetDBVersion(tg.store.DB)
 			if err != nil {
@@ -1557,7 +1573,7 @@ func TestMultiDB_LatestMigrationsDownUp(t *testing.T) {
 			}
 
 			if // err 用于本次流程后续判断的err
-			err := goose.Up(tg.store.DB, "migrations/"+subdir); err != nil {
+			err := Migrate(context.Background(), tg.store.DB, tg.dialect); err != nil {
 				t.Fatalf("migration up after down: %v", err)
 			}
 			// c 表示当前遍历过程中的c

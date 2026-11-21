@@ -1,4 +1,5 @@
 import type { ComponentType,Dispatch,ElementType,SetStateAction } from 'react';
+import type { LibraryImageChooserComponent } from '../../../shared/ui/imageSource';
 import type {
 AccountDetail,
   AutomationAction,
@@ -28,7 +29,7 @@ ShippingVariant
 } from './api';
 
 // RulesTab 表示规则页的交易、客服、黑名单与审计页签。
-export type RulesTab = 'automation' | 'reply' | 'default' | 'greeting' | 'blocks' | 'protection' | 'logs';
+export type RulesTab = 'automation' | 'reply' | 'default' | 'greeting' | 'agent' | 'fallback' | 'filters' | 'blocks' | 'protection' | 'logs';
 
 // RulesProps 描述规则页面从父级接收的联动参数。
 export interface RulesProps {
@@ -46,6 +47,26 @@ export interface RulesProps {
   // auditPanel 是应用壳按需注入的规则日志面板；缺省时“规则日志”页签只显示不可用提示。
   // 面板体积较大，由应用壳懒加载后注入，避免规则页分片超出体积预算。
   auditPanel?: ComponentType<AutomationAuditPanelProps>;
+  // libraryImageChooser 是应用壳按需注入的图片库选择器；缺省时图片回复只能填写外链。
+  libraryImageChooser?: LibraryImageChooserComponent;
+  // greetingPanel、protectionPanel 按对应页签加载，避免低频回复配置扩大规则主分片。
+  greetingPanel?: ComponentType<RuleAccountPanelProps>;
+  protectionPanel?: ComponentType<RuleAccountPanelProps>;
+  // fallbackPanel、filtersPanel 按对应页签加载，隔离规则页主分片体积。
+  fallbackPanel?: ComponentType<RuleAccountPanelProps>;
+  // filtersPanel 是消息过滤页签的独立懒加载面板。
+  /** filtersPanel 仅在用户打开消息过滤页签时加载。 */
+  filtersPanel?: ComponentType<RuleAccountPanelProps>;
+}
+
+// RuleAccountPanelProps 是规则页新增独立面板共用的账号上下文最小结构。
+export interface RuleAccountPanelProps {
+  // accountID 是当前已选择账号；空值面板应提示选择账号且不发送配置写入。
+  accountID: string;
+  // items 是 Rules 主页面已加载的本地商品目录，仅商品兜底面板消费。
+  items?: Item[];
+  // libraryImageChooser 复用应用壳注入的图片选择器。
+  libraryImageChooser?: LibraryImageChooserComponent;
 }
 
 // AutomationAuditPanelProps 描述规则日志面板的外部输入；rules 页面只依赖该最小结构，不静态引用面板实现。
@@ -68,6 +89,8 @@ export interface DefaultReplyForm {
   reply_once: boolean;
   // reply_image_url 表示可选的默认图片地址。
   reply_image_url: string;
+  // reply_library_image_id 表示默认回复使用的图片库图片主键，0 表示未使用，与图片地址互斥。
+  reply_library_image_id: number;
 }
 
 // TriggerMeta 描述自动化触发类型在页面中的展示元数据。

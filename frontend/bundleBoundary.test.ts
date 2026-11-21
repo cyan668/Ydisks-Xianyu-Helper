@@ -17,7 +17,7 @@ const PAGE_CHUNK_BUDGETS: Record<string, number> = {
   // ItemList 页面新增列表视图与规则筛选，实际约 65.05 KiB，66 KiB 预算容纳该功能并保留少量余量。
   ItemList: 66 * 1024,
   Settings: 30 * 1024,
-  // Rules 页面包含模板发货模式入口、模板变量编辑器、规则筛选和商品首次回复面板，实际约 80 KiB，81 KiB 预算保留少量余量。
+  // Rules 主页面包含规则列表、商品首次回复和模板变量编辑器；新回复安全面板由各自动态 chunk 按需加载。
   Rules: 81 * 1024,
   // DeliveryTemplates 页面承载模板 CRUD 编辑器。
   DeliveryTemplates: 12 * 1024,

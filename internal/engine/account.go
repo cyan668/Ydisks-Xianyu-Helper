@@ -66,6 +66,8 @@ const (
 	EventSecurityVerification = "security_verification"
 	EventTokenRenewal         = "token_renewal"
 	EventSystemError          = "system_error"
+	// EventChatManualRequested 表示买家消息命中“通知人工”关键词，需要人工客服接手会话。
+	EventChatManualRequested = "chat_manual_requested"
 )
 
 // Handler 是业务逻辑注入点（Phase 3 实现）。
@@ -156,6 +158,8 @@ type ChatMessage struct {
 	Text         string
 	MessageID    string
 	ItemID       string
+	// MessageType 是平台消息类型；system 消息不得进入回复过滤词匹配。
+	MessageType string
 	// ObservedAt 是 WebSocket 分发器首次接纳消息的 Unix 毫秒时间，防抖期间保持不变，用于和本地会话删除排序。
 	ObservedAt int64
 	Raw        map[string]any // 解密后的完整消息
@@ -382,11 +386,19 @@ func New(cfg Config) *Account {
 	echoTracker := newOutgoingEchoTracker()
 	// origins 独立记录本地请求与同步推送的来源，生命周期与当前账号实例相同。
 	origins := newOutgoingOriginTracker()
+	// 诊断日志器在账号对外可见之前一次性设置，之后只读；用于记录迟到推送回显，便于核对“结果不确定”的发送是否实际送达。
+	echoTracker.logger = logger.With("account", cfg.CookieID, "subsys", "echo")
+	// manualTakeover 保存当前账号各会话的人工介入状态；生命周期与账号 facade 一致，只存内存。
+	manualTakeover := newManualTakeoverTracker()
 	if cfg.Store != nil {
 		// aiReplier 保存当前账号的 AI 回复生成能力。
 		aiReplier := NewAIReplier(cfg.CookieID, cfg.Store, logger)
 		if cfg.ReplyDelivery != nil {
-			a.reply = NewReplyService(cfg.CookieID, cfg.Store, cfg.ReplyDelivery, nil, aiReplier, logger)
+			// agentReplier 保存当前账号的外部 Agent 回复连接器，与回复服务共用同一消息投递端口。
+			agentReplier := NewAgentReplier(cfg.CookieID, cfg.Store, cfg.ReplyDelivery, logger)
+			a.reply = NewReplyService(cfg.CookieID, cfg.Store, cfg.ReplyDelivery, agentReplier, aiReplier, logger)
+			a.reply.manualTakeover = manualTakeover
+			a.reply.manualRequests = func() Handler { return a.handler }
 		}
 	}
 	a.messageDispatcher = newMessageDispatcher(messageDispatcherConfig{
@@ -396,6 +408,7 @@ func New(cfg Config) *Account {
 		ObserveOutgoing:  echoTracker.observeMessage,
 		ClassifyOutgoing: origins.classify,
 		Reply:            a.reply,
+		ManualTakeover:   manualTakeover,
 		Logger:           logger,
 		BeginTask:        a.lifecycle.beginTask,
 		RecordMessage:    a.recordMessageReceived,
@@ -403,7 +416,7 @@ func New(cfg Config) *Account {
 	// connection 保存绑定当前账号 facade 的连接编排组件；它只在构造完成后才可被 Run 调用。
 	a.connection = connectionCoordinator{account: a}
 	// outgoing 保存绑定当前账号 facade 的出站消息协调器；它只读取连接快照后执行外部 I/O。
-	a.outgoing = outgoingMessageCoordinator{account: a, echoTracker: echoTracker, origins: origins}
+	a.outgoing = outgoingMessageCoordinator{account: a, echoTracker: echoTracker, manualTakeover: manualTakeover, origins: origins}
 	// credentials 保存绑定当前账号 facade 的凭证协调器；外部凭证 I/O 均由它控制锁边界。
 	a.credentials = credentialCoordinator{account: a}
 	return a

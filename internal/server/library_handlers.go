@@ -50,7 +50,7 @@ func writeLibraryError(w http.ResponseWriter, r *http.Request, err error, fallba
 	var validation *libraryapp.ValidationError
 	switch {
 	case errors.As(err, &inUse):
-		writeErrDetails(w, http.StatusConflict, "conflict", "图片仍被商品模板引用，请先修改模板", middleware.GetReqID(r.Context()),
+		writeErrDetails(w, http.StatusConflict, "conflict", "图片仍被模板、回复或卡密引用，请先移除引用后再删除", middleware.GetReqID(r.Context()),
 			map[string]any{"templates": inUse.Templates})
 	case errors.As(err, &validation):
 		writeErrRequest(w, r, http.StatusBadRequest, validation.Message)
@@ -58,6 +58,10 @@ func writeLibraryError(w http.ResponseWriter, r *http.Request, err error, fallba
 		writeErrRequest(w, r, http.StatusNotFound, "图片不存在")
 	case errors.Is(err, libraryapp.ErrTemplateNotFound):
 		writeErrRequest(w, r, http.StatusNotFound, "商品模板不存在")
+	case errors.Is(err, libraryapp.ErrImportNotFound):
+		writeErrRequest(w, r, http.StatusNotFound, "导入任务不存在或已过期，请重新上传表格")
+	case errors.Is(err, libraryapp.ErrImportBusy):
+		writeErrRequest(w, r, http.StatusConflict, "导入任务正在处理中，请稍候")
 	case errors.Is(err, itemapp.ErrBatchPreviewNoRows):
 		writeErrRequest(w, r, http.StatusBadRequest, "没有可发布的商品")
 	default:

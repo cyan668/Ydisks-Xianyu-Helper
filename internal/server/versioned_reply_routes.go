@@ -29,6 +29,15 @@ func (s *Server) mountVersionedReplyRoutes(r chi.Router) {
 		r.Get("/api/v1/reply-rules/items/{cookie_id}/{item_id}", s.getItemReply)
 		r.Put("/api/v1/reply-rules/items/{cookie_id}/{item_id}", s.setItemReply)
 		r.Delete("/api/v1/reply-rules/items/{cookie_id}/{item_id}", s.deleteItemReply)
+		r.Get("/api/v1/reply-rules/fallback", s.listItemFallbacks)
+		r.Put("/api/v1/reply-rules/fallback/{cookie_id}/{item_id}", s.saveItemFallback)
+		r.Delete("/api/v1/reply-rules/fallback/{cookie_id}/{item_id}", s.deleteItemFallback)
+		r.Get("/api/v1/reply-rules/fallback-pending", s.listItemFallbackPending)
+		r.Post("/api/v1/reply-rules/fallback-pending/{id}/resolve", s.resolveItemFallbackPending)
+		r.Get("/api/v1/message-filters", s.listMessageFilters)
+		r.Post("/api/v1/message-filters", s.saveMessageFilter)
+		r.Put("/api/v1/message-filters/{id}", s.saveMessageFilter)
+		r.Delete("/api/v1/message-filters/{id}", s.deleteMessageFilter)
 
 		// 商品首次回复：按规则增删改，发送记录按账号清理。
 		r.Get("/api/v1/reply-rules/greetings", s.listItemGreetings)
@@ -36,6 +45,11 @@ func (s *Server) mountVersionedReplyRoutes(r chi.Router) {
 		r.Put("/api/v1/reply-rules/greetings/{id}", s.updateItemGreeting)
 		r.Delete("/api/v1/reply-rules/greetings/{id}", s.deleteItemGreeting)
 		r.Post("/api/v1/reply-rules/greetings/clear-records/{cookie_id}", s.clearItemGreetingRecords)
+
+		// 账号外部 Agent 回复配置与连接测试。
+		r.Get("/api/v1/agent-replies/{cookie_id}", s.getAgentReply)
+		r.Put("/api/v1/agent-replies/{cookie_id}", s.setAgentReply)
+		r.Post("/api/v1/agent-replies/{cookie_id}/test", s.testAgentReply)
 
 		// 关键词规则保留基础、商品和类型三种旧响应语义。
 		r.Get("/api/v1/reply-rules/{cid}", s.listKeywords)

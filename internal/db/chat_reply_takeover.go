@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // ErrReplyPauseChanged 表示恢复期间出现了新的人工消息，旧页面不能清除新的暂停。
@@ -14,7 +15,7 @@ func (s *ChatStore) ManualReplyPauseMinutes(ctx context.Context, accountID strin
 	// minutes 是独立于 cookies.pause_duration 的分钟数，不读取账号凭据。
 	var minutes int
 	// err 保留账号不存在和数据库故障，不能伪装成关闭配置。
-	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(p.manual_pause_minutes,0) FROM cookies c LEFT JOIN chat_reply_protection p ON p.cookie_id=c.id WHERE c.id=?`, accountID).Scan(&minutes)
+	err := s.DB.QueryRowContext(ctx, `SELECT manual_takeover_minutes FROM cookies WHERE id=?`, accountID).Scan(&minutes)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
@@ -29,21 +30,39 @@ func (s *ChatStore) SetManualReplyPauseMinutes(ctx context.Context, accountID st
 		return err
 	}
 	defer tx.Rollback()
-	// err 只插入配置壳，随后更新在三方言中保持相同语义。
-	if _, err := tx.ExecContext(ctx, dialectInsertIgnorePrefix(s.Dialect)+` INTO chat_reply_protection(cookie_id,manual_pause_minutes) VALUES(?,0)`+dialectInsertIgnore(s.Dialect, []string{"cookie_id"}), accountID); err != nil {
-		return err
-	}
-	// err 保存独立分钟配置，不改变账号启用或账户级暂停。
-	if _, err := tx.ExecContext(ctx, `UPDATE chat_reply_protection SET manual_pause_minutes=? WHERE cookie_id=?`, minutes, accountID); err != nil {
+	// err 更新与账号管理共享的时长；AI/全部范围只由账号设置独立保存，旧入口不能静默改范围。
+	if _, err := tx.ExecContext(ctx, `UPDATE cookies SET manual_takeover_minutes=? WHERE id=?`, minutes, accountID); err != nil {
 		return err
 	}
 	if minutes == 0 {
 		// err 结束现有会话接管；事件去重账本保留，迟到回显不能重新暂停。
-		if _, err := tx.ExecContext(ctx, `UPDATE chat_sessions SET reply_paused_until=0,reply_pause_version=reply_pause_version+1 WHERE cookie_id=?`, accountID); err != nil {
+		if err := clearReplyTakeover(ctx, tx, accountID); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+// clearReplyTakeover 在关闭接管的设置事务内结束所有有效会话暂停，保留事件水位及恢复版本保护。
+func clearReplyTakeover(ctx context.Context, tx *sql.Tx, accountID string) error {
+	// err 只归零尚未恢复的会话，不修改平台消息与订单任务。
+	_, err := tx.ExecContext(ctx, `UPDATE chat_sessions SET reply_paused_until=0,reply_pause_version=reply_pause_version+1 WHERE cookie_id=? AND reply_paused_until<>0`, accountID)
+	return err
+}
+
+// AutomaticReplyGate 同时返回会话暂停或旧消息水位和账号范围；两种范围均阻止生成式回复。
+func (s *ChatStore) AutomaticReplyGate(ctx context.Context, accountID, chatID string, observedAt int64) (blocked, all bool, err error) {
+	// until、lastManual 为暂停截止和本地事件水位（Unix 毫秒）；scope 使用统一账号设置。
+	var until, lastManual int64
+	// scope 仅含非敏感设置；通过一次快照避免读取新旧范围的混合状态。
+	var scope string
+	err = s.DB.QueryRowContext(ctx, `SELECT c.manual_takeover_scope,COALESCE(s.reply_paused_until,0),
+		COALESCE((SELECT MAX(e.manual_at) FROM chat_manual_reply_events e WHERE e.cookie_id=c.id AND e.chat_id=?),0)
+		FROM cookies c LEFT JOIN chat_sessions s ON s.cookie_id=c.id AND s.chat_id=? WHERE c.id=?`, chatID, chatID, accountID).Scan(&scope, &until, &lastManual)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return until > time.Now().UnixMilli() || observedAt > 0 && lastManual >= observedAt, scope == ManualTakeoverScopeAll, err
 }
 
 // ReplyPausedUntil 返回会话暂停截止的 Unix 毫秒；尚未建立会话时自动回复沿用未暂停语义。
@@ -83,13 +102,13 @@ func (s *ChatStore) RecordManualReply(ctx context.Context, accountID, chatID, me
 	}
 	defer tx.Rollback()
 	// err 在读取设置前取得短写锁，与配置关闭串行；SQLite 避免读事务升级竞争，不执行外部 I/O。
-	if _, err := tx.ExecContext(ctx, `UPDATE chat_reply_protection SET manual_pause_minutes=manual_pause_minutes WHERE cookie_id=?`, accountID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE cookies SET manual_takeover_minutes=manual_takeover_minutes WHERE id=?`, accountID); err != nil {
 		return err
 	}
 	// minutes 为本事务观察到的接管配置；未配置保持旧行为。
 	var minutes int64
 	// err 读取配置，不从当前账号全局暂停字段推断。
-	err = tx.QueryRowContext(ctx, `SELECT manual_pause_minutes FROM chat_reply_protection WHERE cookie_id=?`, accountID).Scan(&minutes)
+	err = tx.QueryRowContext(ctx, `SELECT manual_takeover_minutes FROM cookies WHERE id=?`, accountID).Scan(&minutes)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && minutes == 0) {
 		return nil
 	}

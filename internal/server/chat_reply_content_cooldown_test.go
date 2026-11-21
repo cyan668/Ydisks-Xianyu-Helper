@@ -102,7 +102,7 @@ func TestChatContentCooldownContract(t *testing.T) {
 		}
 	}
 	srv.applicationServiceSet().chat = chatapp.New(adapter.NewChatRepository(store))
-	if err := store.DB.Close(); err != nil { // err 关闭隔离库，以实际存储故障验证错误脱敏。
+	if _, err := store.DB.Exec(`ALTER TABLE chat_reply_protection RENAME TO broken_protection_fixture`); err != nil { // err 注入只影响该仓储的故障，保留上游鉴权的数据库查询。
 		t.Fatal(err)
 	}
 	if response := greetingRequest(t, handler, cookie, "GET", "/api/v1/chat/content-cooldown?account_id=acc1", ""); response.Code != 500 || strings.Contains(response.Body.String(), "database") { // response 只能返回稳定应用错误，不能泄露底层 SQL。

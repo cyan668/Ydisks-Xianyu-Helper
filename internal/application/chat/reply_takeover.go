@@ -67,6 +67,20 @@ func IsAutomaticReply(ctx context.Context) bool {
 	return automatic
 }
 
+// automaticReplyGenerativeKey 标记此消息由 AI 或外部 Agent 生成，不能由 HTTP 指定。
+type automaticReplyGenerativeKey struct{}
+
+// WithGenerativeReplyAt 在复用聊天发送入口时保留生成式来源和原买家消息接纳时间。
+func WithGenerativeReplyAt(ctx context.Context, observedAt int64) context.Context {
+	return context.WithValue(WithAutomaticReplyAt(ctx, observedAt), automaticReplyGenerativeKey{}, true)
+}
+
+// scopedReplyTakeoverReader 供生产仓储在同一快照内核验暂停范围及接纳水位。
+type scopedReplyTakeoverReader interface {
+	// AutomaticReplyGate 返回本会话是否暂停、是否涵盖固定规则及本地读取错误。
+	AutomaticReplyGate(context.Context, string, string, int64) (bool, bool, error)
+}
+
 // takeoverRepository 在旧的轻量构造下保持发送可用；生产数据库适配器固定提供扩展。
 func (s *Service) takeoverRepository() ReplyTakeoverRepository {
 	if s == nil {
@@ -161,6 +175,22 @@ func (s *Service) checkAutomaticReply(ctx context.Context, session Session) erro
 	if !IsAutomaticReply(ctx) || s.takeoverRepository() == nil {
 		return nil
 	}
+	// started 是原买家消息的接纳水位，不能用实际发送时刻覆盖。
+	started, _ := ctx.Value(automaticReplyStartedKey{}).(int64)
+	// gate、hasScope 选择带作用域的生产仓储，旧适配端仍保持全链暂停的原合同。
+	if gate, hasScope := s.repository.(scopedReplyTakeoverReader); hasScope {
+		// generative 为真时两种暂停范围均阻止此消息。
+		generative, _ := ctx.Value(automaticReplyGenerativeKey{}).(bool)
+		// blocked、all、err 发送前按最新状态核验，不复用生成前快照。
+		blocked, all, err := gate.AutomaticReplyGate(ctx, session.AccountID, session.ChatID, started)
+		if err != nil {
+			return err
+		}
+		if blocked && (all || generative) {
+			return ErrReplyPaused
+		}
+		return nil
+	}
 	// until、err 是发送前最新状态；读取故障直接阻止自动发送。
 	until, err := s.takeoverRepository().ReplyPausedUntil(ctx, session.AccountID, session.ChatID)
 	if err != nil {
@@ -169,8 +199,6 @@ func (s *Service) checkAutomaticReply(ctx context.Context, session Session) erro
 	if until > time.Now().UnixMilli() {
 		return ErrReplyPaused
 	}
-	// started 是原买家消息的接纳水位；lastManual、err 为其之后是否发生人工接管的本地证据。
-	started, _ := ctx.Value(automaticReplyStartedKey{}).(int64)
 	// lastManual、err 保留显式恢复前的事件水位，不能把恢复视为补发旧回复的授权。
 	lastManual, err := s.takeoverRepository().LastManualReplyAt(ctx, session.AccountID, session.ChatID)
 	if err != nil {

@@ -39,12 +39,17 @@ func replyContentClaim(ctx context.Context) db.ReplyContentClaim {
 
 // beginReplyContentDelivery 在外部投递前落盘占用，旧租约即使晚生成了回复也不能开始发送。
 func (r *ReplyService) beginReplyContentDelivery(ctx context.Context) error {
+	return beginContentDelivery(ctx, r.store)
+}
+
+// beginContentDelivery 将普通规则和 Agent 的投递登记到同一个入站内容领取。
+func beginContentDelivery(ctx context.Context, store *db.Store) error {
 	// claim 为本次入站处理的领取身份。
 	claim := replyContentClaim(ctx)
 	if claim.ID == 0 {
 		return nil
 	}
-	return r.store.Chats.BeginReplyContentDelivery(ctx, claim, time.Now().UnixMilli())
+	return store.Chats.BeginReplyContentDelivery(ctx, claim, time.Now().UnixMilli())
 }
 
 // checkReplyContentGeneration 在首次回复之后核验占用，防止未知首次投递仍调用后续 API 或 AI。
@@ -59,6 +64,11 @@ func (r *ReplyService) checkReplyContentGeneration(ctx context.Context) error {
 
 // observeReplyContentDelivery 按真实分段确认保存发送时间；未知结果始终隔离，确定未发送不消耗冷却。
 func (r *ReplyService) observeReplyContentDelivery(ctx context.Context, sent ReplySendResult, sendErr error) error {
+	return observeContentDelivery(ctx, r.store, sent, sendErr)
+}
+
+// observeContentDelivery 让每条 Agent 或规则回复共用实际送达收口；没有领取时不要求配置冷却。
+func observeContentDelivery(ctx context.Context, store *db.Store, sent ReplySendResult, sendErr error) error {
 	// claim 为本次内容领取身份。
 	claim := replyContentClaim(ctx)
 	if claim.ID == 0 {
@@ -71,7 +81,7 @@ func (r *ReplyService) observeReplyContentDelivery(ctx context.Context, sent Rep
 	// persistCtx、cancel 只给本地发送结果收口独立五秒窗口，不新增后台任务。
 	persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyRecordPersistTimeout)
 	defer cancel()
-	return r.store.Chats.ObserveReplyContentDelivery(persistCtx, claim, sent.TextSent || sent.ImageSent, uncertain, time.Now().UnixMilli())
+	return store.Chats.ObserveReplyContentDelivery(persistCtx, claim, sent.TextSent || sent.ImageSent, uncertain, time.Now().UnixMilli())
 }
 
 // finishReplyContent 收口整次入站处理，无匹配/未发送释放，崩溃或未知发送不因冷却到期自动解除。

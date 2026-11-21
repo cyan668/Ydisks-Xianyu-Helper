@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"xianyu-go/internal/keywordmatch"
 )
@@ -67,6 +68,10 @@ type Keyword struct {
 	Type string
 	// ImageURL 是 image 类型回复使用的图片地址。
 	ImageURL string
+	// LibraryImageID 是 image 类型回复引用的图片库图片主键；与 ImageURL 互斥，0 表示未使用。
+	LibraryImageID int64
+	// NotifyManual 表示命中本规则时通知人工客服并让会话进入人工介入暂停窗口。
+	NotifyManual bool
 }
 
 // SplitItemIDs 把持久化的商品范围字段拆分为去空白的商品标识集合。
@@ -119,6 +124,10 @@ type Draft struct {
 	Type string
 	// ImageURL 是 image 类型回复使用的图片地址。
 	ImageURL string
+	// LibraryImageID 是 image 类型回复引用的图片库图片主键；与 ImageURL 互斥，0 表示未使用。
+	LibraryImageID int64
+	// NotifyManual 表示命中本规则时通知人工客服并让会话进入人工介入暂停窗口。
+	NotifyManual bool
 }
 
 // ItemReply 是指定商品回复的应用层模型。
@@ -129,6 +138,56 @@ type ItemReply struct {
 	CookieID string
 	// ReplyContent 是商品命中后的回复正文。
 	ReplyContent string
+	// Enabled 表示商品兜底规则是否启用。
+	Enabled bool
+}
+
+// ItemFallback 是商品未命中常规回复时使用的一次性纯文字兜底配置。
+type ItemFallback struct {
+	// CookieID 是回复配置所属的闲鱼账号。
+	CookieID string
+	// ItemID 是规则唯一匹配的商品。
+	ItemID string
+	// Enabled 表示买家消息没有 API/关键词/AI 回复时是否发送此规则。
+	Enabled bool
+	// ReplyContent 保存文字模板；###### 在发送时拆成独立消息。
+	ReplyContent string
+}
+
+// ItemFallbackPending 描述发送结果未知时可供用户在聊天记录中核对的非正文摘要。
+type ItemFallbackPending struct {
+	// ID 是一次性发送账本的稳定主键。
+	ID int64
+	// CookieID、ChatID、ItemID 用于在闲鱼中定位账号、会话和商品。
+	CookieID, ChatID, ItemID string
+	// SegmentsSent、SegmentCount 标明核对前已确认的连续文字段进度。
+	SegmentsSent, SegmentCount int
+	// TemplateChanged 要求用户核对规则改版，不能按新正文自动续发旧进度。
+	TemplateChanged bool
+}
+
+// MessageFilterAction 标识自定义过滤规则影响的单一功能。
+type MessageFilterAction string
+
+const (
+	// FilterSkipReply 跳过自动客服处理，但不影响消息展示。
+	FilterSkipReply MessageFilterAction = "skip_reply"
+	// FilterSkipNotification 跳过后台浏览器通知，但保留聊天消息与未读状态。
+	FilterSkipNotification MessageFilterAction = "skip_notify"
+)
+
+// MessageFilter 是按账号和单一动作匹配的文字包含过滤条件。
+type MessageFilter struct {
+	// ID 是已保存规则主键；新建时为零。
+	ID int64
+	// CookieID 是规则所属账号。
+	CookieID string
+	// Keyword 是不区分大小写的包含匹配词。
+	Keyword string
+	// Action 只能跳过自动回复或浏览器通知之一。
+	Action MessageFilterAction
+	// Enabled 决定规则是否参与过滤。
+	Enabled bool
 }
 
 // Repository 定义关键词用例所需的最小持久化能力。
@@ -154,6 +213,22 @@ type Repository interface {
 	SetItemReply(ctx context.Context, userID int64, cookieID, itemID, content string) error
 	// DeleteItemReply 删除指定用户账号和商品的回复。
 	DeleteItemReply(ctx context.Context, userID int64, cookieID, itemID string) error
+	// ListItemFallbacks 返回当前用户按账号筛选的商品兜底规则。
+	ListItemFallbacks(ctx context.Context, userID int64, cookieID string) ([]ItemFallback, error)
+	// SaveItemFallback 创建或覆盖当前用户账号中的单商品兜底配置。
+	SaveItemFallback(ctx context.Context, userID int64, rule ItemFallback) error
+	// DeleteItemFallback 删除配置但保留已触发会话的一次性投递保护。
+	DeleteItemFallback(ctx context.Context, userID int64, cookieID, itemID string) error
+	// ListItemFallbackPending 列出当前用户未知发送结果的摘要，不返回消息正文。
+	ListItemFallbackPending(ctx context.Context, userID int64, cookieID string) ([]ItemFallbackPending, error)
+	// ResolveItemFallbackPending 保存用户已核对结果；未送达只允许后续新消息续发。
+	ResolveItemFallbackPending(ctx context.Context, userID, id int64, confirmedSent bool) error
+	// ListMessageFilters 查询当前用户全部或指定账号的消息过滤规则。
+	ListMessageFilters(ctx context.Context, userID int64, cookieID string) ([]MessageFilter, error)
+	// SaveMessageFilter 创建或更新当前用户的单动作消息过滤规则。
+	SaveMessageFilter(ctx context.Context, userID int64, rule MessageFilter) (MessageFilter, error)
+	// DeleteMessageFilter 删除当前用户拥有的过滤规则。
+	DeleteMessageFilter(ctx context.Context, userID int64, id int64) error
 }
 
 // Service 编排关键词输入校验、账号归属和持久化操作。
@@ -296,6 +371,108 @@ func (s *Service) DeleteItemReply(ctx context.Context, userID int64, cookieID, i
 	return s.repository.DeleteItemReply(ctx, userID, cookieID, itemID)
 }
 
+// ListItemFallbacks 查询账号兜底规则并执行用户身份验证。
+func (s *Service) ListItemFallbacks(ctx context.Context, userID int64, cookieID string) ([]ItemFallback, error) {
+	if cookieID != "" {
+		// err 校验筛选账号属于当前用户。
+		if err := s.validate(userID, cookieID); err != nil {
+			return nil, err
+		}
+	} else if err := s.validateUser(userID); err != nil { // 未按账号筛选时仍需确认用户有效。
+		return nil, err
+	}
+	return s.repository.ListItemFallbacks(ctx, userID, cookieID)
+}
+
+// SaveItemFallback 校验并写入单商品兜底配置。
+func (s *Service) SaveItemFallback(ctx context.Context, userID int64, rule ItemFallback) error {
+	// err 在文本规范化前核验目标账号。
+	if err := s.validate(userID, rule.CookieID); err != nil {
+		return err
+	}
+	rule.ItemID = strings.TrimSpace(rule.ItemID)
+	rule.ReplyContent = strings.TrimSpace(rule.ReplyContent)
+	if rule.ItemID == "" || rule.ReplyContent == "" || utf8.RuneCountInString(rule.ReplyContent) > 2000 {
+		return &ValidationError{Message: "商品、回复内容均必填，内容最多 2000 字符"}
+	}
+	return s.repository.SaveItemFallback(ctx, userID, rule)
+}
+
+// DeleteItemFallback 校验账号归属后删除单商品配置。
+func (s *Service) DeleteItemFallback(ctx context.Context, userID int64, cookieID, itemID string) error {
+	// err 校验删除目标账号仍属于当前用户。
+	if err := s.validate(userID, cookieID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(itemID) == "" {
+		return &ValidationError{Message: "商品ID不能为空"}
+	}
+	return s.repository.DeleteItemFallback(ctx, userID, cookieID, strings.TrimSpace(itemID))
+}
+
+// ListItemFallbackPending 查询用户本人账号的未知发送结果，不读取规则正文或账号凭证。
+func (s *Service) ListItemFallbackPending(ctx context.Context, userID int64, cookieID string) ([]ItemFallbackPending, error) {
+	if cookieID != "" {
+		// err 确认可选账号筛选属于请求用户。
+		if err := s.validate(userID, cookieID); err != nil {
+			return nil, err
+		}
+	} else if err := s.validateUser(userID); err != nil { // 跨账号查询也必须先验证用户身份。
+		return nil, err
+	}
+	return s.repository.ListItemFallbackPending(ctx, userID, cookieID)
+}
+
+// ResolveItemFallbackPending 仅在用户核对聊天记录后解除未知保护，不执行平台发送。
+func (s *Service) ResolveItemFallbackPending(ctx context.Context, userID, id int64, confirmedSent bool) error {
+	// err 阻止无效用户或非正数账本 ID 进入人工恢复端口。
+	if err := s.validateUser(userID); err != nil {
+		return err
+	}
+	if id <= 0 {
+		return &ValidationError{Message: "待核对记录标识无效"}
+	}
+	return s.repository.ResolveItemFallbackPending(ctx, userID, id, confirmedSent)
+}
+
+// ListMessageFilters 查询用户自定义过滤词。
+func (s *Service) ListMessageFilters(ctx context.Context, userID int64, cookieID string) ([]MessageFilter, error) {
+	if cookieID != "" {
+		// err 防止按账号查询时读取他人规则。
+		if err := s.validate(userID, cookieID); err != nil {
+			return nil, err
+		}
+	} else if err := s.validateUser(userID); err != nil { // 全账号汇总查询仍受用户身份约束。
+		return nil, err
+	}
+	return s.repository.ListMessageFilters(ctx, userID, cookieID)
+}
+
+// SaveMessageFilter 校验词条、动作枚举与账号归属后保存。
+func (s *Service) SaveMessageFilter(ctx context.Context, userID int64, rule MessageFilter) (MessageFilter, error) {
+	// err 在动作与词长校验之前确认账号归属。
+	if err := s.validate(userID, rule.CookieID); err != nil {
+		return MessageFilter{}, err
+	}
+	rule.Keyword = strings.TrimSpace(rule.Keyword)
+	if rule.Keyword == "" || utf8.RuneCountInString(rule.Keyword) > 200 || (rule.Action != FilterSkipReply && rule.Action != FilterSkipNotification) {
+		return MessageFilter{}, &ValidationError{Message: "过滤词不能为空且最多 200 字符，并选择有效过滤用途"}
+	}
+	return s.repository.SaveMessageFilter(ctx, userID, rule)
+}
+
+// DeleteMessageFilter 只删除正数主键对应的当前用户规则。
+func (s *Service) DeleteMessageFilter(ctx context.Context, userID, id int64) error {
+	// err 确认调用用户有效后再执行规则删除。
+	if err := s.validateUser(userID); err != nil {
+		return err
+	}
+	if id <= 0 {
+		return &ValidationError{Message: "过滤规则标识无效"}
+	}
+	return s.repository.DeleteMessageFilter(ctx, userID, id)
+}
+
 // validate 检查服务依赖、用户身份和账号标识。
 func (s *Service) validate(userID int64, cookieID string) error {
 	// err 表示服务依赖或用户身份校验结果。
@@ -350,9 +527,13 @@ func normalizeDraft(draft Draft) (Draft, error) {
 			return Draft{}, &ValidationError{Message: "文字回复内容不能为空"}
 		}
 		draft.ImageURL = ""
+		draft.LibraryImageID = 0
 	case "image":
-		if draft.ImageURL == "" {
-			return Draft{}, &ValidationError{Message: "图片回复 URL 不能为空"}
+		if draft.ImageURL != "" && draft.LibraryImageID > 0 {
+			return Draft{}, &ValidationError{Message: "图片回复只能选择图片库图片或填写 URL 之一"}
+		}
+		if draft.LibraryImageID < 0 || (draft.ImageURL == "" && draft.LibraryImageID == 0) {
+			return Draft{}, &ValidationError{Message: "图片回复需要选择图片库图片或填写图片 URL"}
 		}
 		draft.Reply = ""
 	default:

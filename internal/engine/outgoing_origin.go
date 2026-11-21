@@ -44,7 +44,7 @@ func WithOutgoingOrigin(ctx context.Context, origin OutgoingOrigin) context.Cont
 
 // outgoingOrigin 返回显式来源；自动化确认标记本身也是可信的自动消息证据。
 func outgoingOrigin(ctx context.Context) OutgoingOrigin {
-	if wantsOutgoingEchoConfirmation(ctx) {
+	if wantsOutgoingEchoConfirmation(ctx) || IsAutomaticReply(ctx) {
 		return OutgoingAutomatic
 	}
 	// origin 是适配边界固定的来源，空值表示历史调用尚未声明。

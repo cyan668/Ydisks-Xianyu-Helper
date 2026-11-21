@@ -31,7 +31,7 @@ import { getDashboardStats,getOrderAnalytics,getValidOrders } from './dashboard/
 import { cancelItemPublishBatch,createItem,deleteItem,deleteItemPublishBatch,getItemDetail,getItemPublishBatch,getItemPublishBatches,getItems,previewItemPublishBatch,publishItem,recommendPublishCategory,retryFailedItemPublishBatch,startItemPublishBatch,syncItemsFromAccount,updateItem } from './items/api';
 import { createNotificationChannel,deleteAccountNotifications,deleteMessageNotification,deleteNotificationChannel,getAccountBindings,getMessageNotifications,getNotificationChannel,getNotificationChannels,setAccountBindings,setMessageNotification,testNotificationChannel,updateNotificationChannel,updateSystemSettings as updateNotificationSystemSettings } from './notifications/api';
 import { OrderRefreshStillRunningError } from './orders/refreshErrors';
-import { cancelOrderRefreshJob,deleteOrder,getAdminStats,getOrderDeliveredCards,getOrderDetail,getOrders,manualShipOrder,syncOrders,syncSingleOrder,updateOrder } from './orders/api';
+import { adjustOrderPrice,cancelOrderRefreshJob,deleteOrder,getAdminStats,getOrderDeliveredCards,getOrderDetail,getOrders,manualShipOrder,syncOrders,syncSingleOrder,updateOrder } from './orders/api';
 import { clearDefaultReplyRecords,clearItemGreetingRecords,deleteDefaultReply,deleteItemGreeting,getItemGreetings,saveItemGreeting,deleteReplyRule,deleteShippingRule,getAutomationIssues,getDefaultReplies,getDefaultReply,getReplyRules,getShippingRules,getShippingRulesPage,resolveAutomationRun,resolveDeferredAutomationTask,updateDefaultReply,updateReplyRule,updateShippingRule } from './rules/api';
 import { initializeAdmin,login,logout,verifySession } from './session/api';
 import { changePassword,fetchAIModels,getSystemSettings,updateLoginCredentials,updateSystemSettings } from './settings/api';
@@ -829,6 +829,20 @@ test('updateAccountAISettings 提交 AI 工作模式并在缺省时回退为仅�
   });
 });
 
+test('updateAccountAISettings 仅在调用方提供时提交订单阶段开关', /* 当前回调验证订单阶段开关显式开启、显式关闭均会提交，未提供时由服务端保留已保存值。 */ async () => {
+  // fetchMock 是账号 AI 设置保存接口的网络替身；每次调用返回新的响应对象，避免正文被重复读取。
+  const fetchMock = vi.fn().mockImplementation(/* 当前回调为每次请求生成独立的成功响应。 */ () => Promise.resolve(jsonResponse({ success: true })));
+  stubContractFetch(fetchMock);
+
+  await updateAccountAISettings('acc1', { ai_enabled: true, order_context_enabled: true });
+  await updateAccountAISettings('acc1', { ai_enabled: true, order_context_enabled: false });
+  await updateAccountAISettings('acc1', { ai_enabled: true });
+
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body).order_context_enabled).toBe(true);
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body).order_context_enabled).toBe(false);
+  expect('order_context_enabled' in JSON.parse(fetchMock.mock.calls[2][1].body)).toBe(false);
+});
+
 test('getShippingRules exposes buyer reviewed gift rules as automation rules', async () => {
   stubContractFetch(vi.fn().mockResolvedValue(jsonResponse([{
     id: 12,
@@ -928,6 +942,24 @@ test('getReplyRules 保留服务端多表达式正则配置', /* 当前回调验
   });
 });
 
+test('关键词规则“通知人工”标记读取时归一、保存时随请求提交', /* 当前回调验证 notify_manual 的读取归一与提交语义。 */ async () => {
+  // readFetch 返回一条开启通知与一条旧后端缺失该字段的规则。
+  const readFetch = vi.fn().mockResolvedValue(jsonResponse([
+    { id: 51, keyword: '转人工', expressions: ['转人工'], match_type: 'contains', reply: '已为您转接人工', type: 'text', item_ids: [], notify_manual: true },
+    { id: 52, keyword: '价格', expressions: ['价格'], match_type: 'contains', reply: '九块九', type: 'text', item_ids: [] },
+  ]));
+  stubContractFetch(readFetch);
+  // rules 是 adapter 归一后的规则集合。
+  const rules = await getReplyRules('acc1');
+  expect(rules.map(/* rule 是单条归一后的规则。 */ rule => rule.notify_manual)).toEqual([true, false]);
+
+  // saveFetch 是保存请求的网络替身。
+  const saveFetch = vi.fn().mockResolvedValue(jsonResponse({ success: true }));
+  stubContractFetch(saveFetch);
+  await updateReplyRule({ id: '51', keyword: '转人工', reply_content: '已为您转接人工', notify_manual: true }, 'acc1');
+  expect(JSON.parse(saveFetch.mock.calls[0][1].body)).toEqual(expect.objectContaining({ notify_manual: true }));
+});
+
 test('getReplyRules 没有账号时直接返回空列表', /* 当前回调验证关键词规则的账号守卫。 */ async () => {
   await expect(getReplyRules()).resolves.toEqual([]);
 });
@@ -972,9 +1004,9 @@ test('默认回复 API 补齐空字段默认值', /* 当前回调验证默认回
     .mockResolvedValueOnce(jsonResponse({ enabled: false }))
     .mockResolvedValueOnce(jsonResponse({ success: true }));
   stubContractFetch(fetchMock);
-  await expect(getDefaultReply('account-1')).resolves.toEqual({ cookie_id: 'account-1', enabled: false, reply_content: '', reply_once: false, reply_image_url: '' });
+  await expect(getDefaultReply('account-1')).resolves.toEqual({ cookie_id: 'account-1', enabled: false, reply_content: '', reply_once: false, reply_image_url: '', reply_library_image_id: 0 });
   await updateDefaultReply('account-1', {});
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ enabled: false, reply_content: '', reply_once: false, reply_image_url: '' });
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ enabled: false, reply_content: '', reply_once: false, reply_image_url: '', reply_library_image_id: 0 });
 });
 
 test('商品首次回复 API 归一规则并使用版本化路径', /* 当前回调验证列表归一、创建、更新、删除和清理记录的请求形状。 */ async () => {
@@ -987,16 +1019,16 @@ test('商品首次回复 API 归一规则并使用版本化路径', /* 当前回
     .mockResolvedValueOnce(jsonResponse({ success: true }));
   stubContractFetch(fetchMock);
   await expect(getItemGreetings('a1')).resolves.toEqual([
-    { id: 3, cookie_id: 'a1', name: '', enabled: true, reply_content: '', reply_image_url: '', item_ids: ['i1', 'i2'] },
-    { id: 0, cookie_id: '', name: '', enabled: false, reply_content: '', reply_image_url: '', item_ids: [] },
+    { id: 3, cookie_id: 'a1', name: '', enabled: true, reply_content: '', reply_image_url: '', reply_library_image_id: 0, item_ids: ['i1', 'i2'] },
+    { id: 0, cookie_id: '', name: '', enabled: false, reply_content: '', reply_image_url: '', reply_library_image_id: 0, item_ids: [] },
   ]);
   expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/reply-rules/greetings?cookie_id=a1');
   // draft 是创建与更新共用的规则草稿。
-  const draft = { id: 0, cookie_id: 'a1', name: '新', enabled: true, reply_content: '你好', reply_image_url: '', item_ids: ['i1'] };
+  const draft = { id: 0, cookie_id: 'a1', name: '新', enabled: true, reply_content: '你好', reply_image_url: '', reply_library_image_id: 0, item_ids: ['i1'] };
   await expect(saveItemGreeting(draft)).resolves.toMatchObject({ id: 4 });
   expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/reply-rules/greetings');
   expect(fetchMock.mock.calls[1][1].method).toBe('POST');
-  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ cookie_id: 'a1', name: '新', enabled: true, reply_content: '你好', reply_image_url: '', item_ids: ['i1'] });
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ cookie_id: 'a1', name: '新', enabled: true, reply_content: '你好', reply_image_url: '', reply_library_image_id: 0, item_ids: ['i1'] });
   await expect(saveItemGreeting({ ...draft, id: 4, enabled: false })).resolves.toMatchObject({ enabled: false });
   expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/reply-rules/greetings/4');
   expect(fetchMock.mock.calls[2][1].method).toBe('PUT');
@@ -1019,7 +1051,7 @@ test('updateReplyRule preserves keyword image metadata when saving text edits', 
     credentials: 'include',
   }));
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '稍后安排', item_id: 'item-1', item_ids: ['item-1'], type: 'text', image_url: '',
+    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '稍后安排', item_id: 'item-1', item_ids: ['item-1'], type: 'text', image_url: '', library_image_id: 0, notify_manual: false,
   });
 
 } /* 测试回调验证：updateReplyRule preserves keyword image metadata when saving text edits。 */);
@@ -1032,7 +1064,7 @@ test('updateReplyRule sends every selected item id for multi-select rules', asyn
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '稍后安排', item_id: 'item-1', item_ids: ['item-1', 'item-2'], type: 'text', image_url: '',
+    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '稍后安排', item_id: 'item-1', item_ids: ['item-1', 'item-2'], type: 'text', image_url: '', library_image_id: 0, notify_manual: false,
   });
 } /* 测试回调验证：多选规则保存为一条规则并提交全部关联商品。 */);
 
@@ -1047,9 +1079,26 @@ test('createReplyRule keeps multi-select items in one rule request', async () =>
     credentials: 'include',
   }));
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '稍后安排', item_id: 'item-1', item_ids: ['item-1', 'item-2'], type: 'text', image_url: '',
+    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '稍后安排', item_id: 'item-1', item_ids: ['item-1', 'item-2'], type: 'text', image_url: '', library_image_id: 0, notify_manual: false,
   });
 } /* 测试回调验证：新建多选规则只提交一次请求。 */);
+
+test('图片库图片与外链互斥：关键词、默认回复、首次回复和卡密请求只提交图片库主键', async () => {
+  // fetchMock 记录各适配器发出的请求体。
+  const fetchMock = vi.fn().mockImplementation(/* 每次调用返回新的响应对象，避免响应体被重复读取。 */ async () => jsonResponse({ success: true, id: 1, cookie_id: 'a1', name: 'n', enabled: true, reply_content: '', reply_image_url: '', reply_library_image_id: 4, item_ids: [] }));
+  stubContractFetch(fetchMock);
+
+  await updateReplyRule({ id: '42', keyword: '图', type: 'image', image_url: 'https://stale/x.png', library_image_id: 4 }, 'acc1');
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ type: 'image', image_url: '', library_image_id: 4 });
+  await updateReplyRule({ id: '42', keyword: '文', type: 'text', reply_content: 'hi', library_image_id: 4 }, 'acc1');
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ type: 'text', image_url: '', library_image_id: 0 });
+  await updateDefaultReply('acc1', { enabled: true, reply_image_url: 'https://stale/x.png', reply_library_image_id: 4 });
+  expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toMatchObject({ reply_image_url: '', reply_library_image_id: 4 });
+  await saveItemGreeting({ id: 0, cookie_id: 'a1', name: 'n', enabled: true, reply_content: '', reply_image_url: 'https://stale/x.png', reply_library_image_id: 4, item_ids: ['i1'] });
+  expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toMatchObject({ reply_image_url: '', reply_library_image_id: 4 });
+  await createCard({ name: '图', type: 'image', image_url: 'https://stale/x.png', library_image_id: 4 });
+  expect(JSON.parse(fetchMock.mock.calls[4][1].body)).toMatchObject({ type: 'image', image_url: '', library_image_id: 4 });
+} /* 测试回调验证：图片库图片与外链互斥地提交。 */);
 
 test('updateReplyRule clears stale content when switching reply type', async () => {
   const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true })); /* fetchMock 表示fetchMock。 */
@@ -1057,7 +1106,7 @@ test('updateReplyRule clears stale content when switching reply type', async () 
 
   await updateReplyRule({ id: '42', keyword: '发货', type: 'image', image_url: 'https://img.example/new.png' }, 'acc1');
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '', item_id: '', item_ids: [], type: 'image', image_url: 'https://img.example/new.png',
+    keyword: '发货', expressions: ['发货'], match_type: 'contains', reply: '', item_id: '', item_ids: [], type: 'image', image_url: 'https://img.example/new.png', library_image_id: 0, notify_manual: false,
   });
 } /* 测试回调验证：updateReplyRule clears stale content when switching reply type。 */);
 
@@ -1507,6 +1556,23 @@ const runVersionedOrderRefreshAPITest = async () => {
 };
 
 test('order refresh and batch APIs use versioned compatibility routes', runVersionedOrderRefreshAPITest);
+
+// 订单改价 API：请求体只含元文本金额，响应归一为 UI 模型，失败以统一错误抛出。
+const runAdjustOrderPriceAPITest = async () => {
+  // fetchMock 依次返回改价成功和平台拒绝（502 统一错误响应）。
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(jsonResponse({ success: true, order_id: 'order-1', amount: '8.80', status: 'local_sync_pending', message: '已改价' }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'bad_gateway', message: '订单改价失败: 订单已付款' }), { status: 502, headers: { 'content-type': 'application/json' } }));
+  stubContractFetch(fetchMock);
+
+  await expect(adjustOrderPrice('order-1', '8.8')).resolves.toEqual({ orderId: 'order-1', amount: '8.80', status: 'local_sync_pending', message: '已改价' });
+  expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/v1/orders/order-1/adjust-price', expect.objectContaining({ method: 'POST', credentials: 'include', body: JSON.stringify({ price: '8.8' }) }));
+  await expect(adjustOrderPrice('order-1', '8.8')).rejects.toThrow('订单改价失败: 订单已付款');
+  // 失败不得自动重试：两次调用共两次请求。
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+};
+
+test('adjustOrderPrice posts the yuan text and maps the response without retrying', runAdjustOrderPriceAPITest);
 
 // 商品列表、详情、发布、更新和删除 API 使用版本化兼容入口。
 const runVersionedItemAPITest = async () => {

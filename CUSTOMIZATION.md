@@ -1,7 +1,7 @@
 # 定制版维护与官方升级
 
 此仓库是 [官方 Ydisks](https://github.com/Christ9038/Ydisks-Xianyu-Helper) 的公开 Fork。
-定制基线为 **v1.0.15**；代码入库不代表线上服务已升级。原作者的 LICENSE、NOTICE 和版权声明保持不变。
+本地升级分支将官方基线推进至 **v1.0.16**，尚未合并到 `codex/custom`；代码入库不代表线上服务已升级。原作者的 LICENSE、NOTICE 和版权声明保持不变。
 
 ## 日常只维护 `codex/custom`
 

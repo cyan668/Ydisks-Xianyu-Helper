@@ -363,6 +363,16 @@ func extractChatMessage(decrypted map[string]any, accountID, cookieStr string) *
 	reminderURL, _ := m10["reminderUrl"].(string)
 	// itemID 用于本次流程后续判断的商品ID
 	itemID := extractItemID(reminderURL)
+	// messageType 保存协议正文标记；空值按普通文本保留兼容行为。
+	messageType := "text"
+	// contentType 将平台协议编号归一成消息分类，供不同用途的消息过滤复用。
+	if contentType := messageContentType(m1, m10); contentType == "2" {
+		messageType = "image"
+	} else if contentType == "3" {
+		messageType = "audio"
+	} else if contentType == "4" {
+		messageType = "video"
+	}
 	return &ChatMessage{
 		AccountID:    accountID,
 		CookieStr:    cookieStr,
@@ -370,6 +380,7 @@ func extractChatMessage(decrypted map[string]any, accountID, cookieStr string) *
 		SenderUserID: senderUserID,
 		SenderName:   senderName,
 		Text:         reminder,
+		MessageType:  messageType,
 		MessageID:    extractMessageID(decrypted),
 		ItemID:       itemID,
 		Raw:          decrypted,
@@ -593,76 +604,6 @@ func isSelfUserID(senderUserID, selfUserID string) bool {
 	// self 是归一化后的当前账号身份。
 	self := strings.TrimSuffix(strings.TrimSpace(selfUserID), "@goofish")
 	return sender != "" && self != "" && sender == self
-}
-
-// isNonUserChatNotice 判断闲鱼 IM 中不应进入自动回复的系统提示或交易卡片。
-// 典型样本：
-// - contentType=14：“有蚂蚁森林能量可领”“不想宝贝被砍价?设置不砍价回复”“退款成功”
-// - contentType=26：交易卡片，如“我已拍下，待付款”“我发起了退款申请”
-// - contentType=25：确认收货后的评价提醒，如“快给ta一个评价吧～”
-// 付款待发货卡片已经在 handleMessage 前半段进入 automation.Center，这里不能再进入聊天回复链。
-// isNonUserChatNotice 封装isNon用户聊天Notice业务协调。
-func isNonUserChatNotice(m1, m10 map[string]any, reminder string) bool {
-	if strings.TrimSuffix(strings.TrimSpace(toString(m10["senderUserId"])), "@goofish") == "1400" {
-		return true
-	}
-	if strings.TrimSpace(reminder) == "发来一条新消息" {
-		return true
-	}
-	if strings.TrimSpace(reminder) == "快给ta一个评价吧～" || strings.TrimSpace(reminder) == "快给ta一个评价吧~" {
-		return true
-	}
-	if // sessionType 用于本次流程后续判断的会话类型
-	sessionType := strings.TrimSpace(toString(m10["sessionType"])); sessionType != "" && sessionType != "1" {
-		return true
-	}
-	// contentType 用于本次流程后续判断的内容类型
-	contentType := messageContentType(m1, m10)
-	switch contentType {
-	case "14":
-		return true
-	case "25", "26":
-		return true
-	}
-	return false
-}
-
-// messageContentType 封装消息内容类型业务协调。
-func messageContentType(m1, m10 map[string]any) string {
-	if // ext 用于本次流程后续判断的ext
-	ext, _ := m10["extJson"].(string); ext != "" {
-		// extJSON 用于本次流程后续判断的extJSON
-		var extJSON map[string]any
-		if json.Unmarshal([]byte(ext), &extJSON) == nil {
-			if // v 用于本次流程后续判断的v
-			v := toString(extJSON["contentType"]); v != "" {
-				return v
-			}
-		}
-	}
-	// m6 用于本次流程后续判断的m6
-	m6, _ := m1["6"].(map[string]any)
-	if m6 == nil {
-		return ""
-	}
-	// m63 用于本次流程后续判断的m63
-	m63, _ := m6["3"].(map[string]any)
-	if m63 == nil {
-		return ""
-	}
-	if // v 用于本次流程后续判断的v
-	v := toString(m63["4"]); v != "" {
-		return v
-	}
-	if // contentJSON 用于本次流程后续判断的内容JSON
-	contentJSON, _ := m63["5"].(string); contentJSON != "" {
-		// content 用于本次流程后续判断的内容
-		var content map[string]any
-		if json.Unmarshal([]byte(contentJSON), &content) == nil {
-			return toString(content["contentType"])
-		}
-	}
-	return ""
 }
 
 // extractItemID 从 reminderUrl 中正则提取 itemId=xxx。

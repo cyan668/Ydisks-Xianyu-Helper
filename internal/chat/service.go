@@ -318,6 +318,8 @@ type Incoming struct {
 	// ObservedAt 是引擎首次接纳实时消息的 Unix 毫秒时间；零值时由聊天服务在入口处补齐。
 	ObservedAt int64
 	Raw        map[string]any
+	// SkipNotification 控制此实时消息是否显示后台浏览器通知。
+	SkipNotification bool
 }
 
 // Event 用于本次流程后续判断的Event
@@ -325,6 +327,8 @@ type Event struct {
 	Type    string          `json:"type"`
 	Message *db.ChatMessage `json:"message,omitempty"`
 	Session *db.ChatSession `json:"session,omitempty"`
+	// SkipNotification 控制后台浏览器提醒，不改变入站消息落库及未读计算。
+	SkipNotification bool `json:"skip_notification,omitempty"`
 }
 
 // Service 用于本次流程后续判断的Service
@@ -402,6 +406,8 @@ func (s *Service) RecordIncoming(ctx context.Context, in Incoming) (*db.ChatMess
 			session.BuyerAvatar = xianxiaomiAvatar
 		}
 	}
+	// skipNotification 仅保留真实系统事件分类结果；通知过滤规则不得抑制平台系统事件。
+	skipNotification := in.SkipNotification && messageType != "system"
 	// message 用于本次流程后续判断的消息
 	message := db.ChatMessage{MessageKey: key, Direction: "incoming", SenderID: in.BuyerID,
 		SenderName: in.BuyerName, MessageType: messageType, Content: content, MediaDuration: mediaDuration, Status: "received", SentAt: sentAt, ObservedAt: observedAt}
@@ -420,7 +426,7 @@ func (s *Service) RecordIncoming(ctx context.Context, in Incoming) (*db.ChatMess
 		}
 	}
 	if inserted {
-		s.PublishContext(ctx, in.AccountID, Event{Type: "message.created", Message: stored, Session: &session})
+		s.PublishContext(ctx, in.AccountID, Event{Type: "message.created", Message: stored, Session: &session, SkipNotification: skipNotification})
 	}
 	return stored, inserted, roleErr
 }

@@ -1,4 +1,4 @@
-// reply.go 四级回复引擎：API → 关键词 → AI → 默认回复。
+// reply.go 回复引擎：首次回复独立执行，普通链为关键词 → Agent → AI → 商品兜底 → 账号默认。
 // 实现关键词回复、默认回复和 AI 回复的调度。
 //
 // Phase 3 实现：关键词（含商品ID优先+变量替换+空回复标记）、默认回复（指定商品优先+reply_once+变量替换）。
@@ -21,15 +21,30 @@ import (
 
 // ReplyResult 回复结果。
 type ReplyResult struct {
-	Text      string // 文本回复（可空）
-	ImageURL  string // 图片回复（可空）
-	Source    string // 回复来源：API/关键词/AI/默认
-	Skip      bool   // true 表示匹配到空回复，不发送任何内容
-	ReplyOnce bool   // 默认回复与商品首次回复使用，发送状态由 Handle 持久化
+	Text     string // 文本回复（可空）
+	ImageURL string // 图片回复（可空）
+	// LibraryImageID 是图片库图片主键（0 表示未使用）；与 ImageURL 互斥，发送时由聊天应用读取字节并走统一上传链路。
+	LibraryImageID int64
+	Source         string // 回复来源：API/关键词/AI/默认
+	Skip           bool   // true 表示匹配到空回复，不发送任何内容
+	ReplyOnce      bool   // 默认回复与商品首次回复使用，发送状态由 Handle 持久化
 	// onceRecords 是 ReplyOnce 回复使用的投递记录仓储；为空时使用账号默认回复记录。
 	onceRecords onceRecordStore
 	// AutoPriceQuote 是 AI 已明确承诺且通过价格边界校验的可执行报价。
 	AutoPriceQuote *AIPriceQuoteProposal
+	// ItemFallback 表示只在常规回复均未命中时运行商品兜底。
+	ItemFallback bool
+	// RuleSnapshot 保存触发时商品规则原文，防止新旧回复内容跨版本续发。
+	RuleSnapshot string
+	// FallbackSegments 是按已核实分隔符拆分、逐段发送的兜底文字。
+	FallbackSegments []string
+	// NotifyManual 表示命中的关键词规则要求通知人工客服，并让会话进入人工介入暂停窗口。
+	NotifyManual bool
+}
+
+// hasImage 判断回复是否携带图片（URL 或图片库图片），用于一次性投递记录的分段领取。
+func (r *ReplyResult) hasImage() bool {
+	return r.ImageURL != "" || r.LibraryImageID > 0
 }
 
 // onceRecordStore 是“每个会话只投递一次”回复的持久化端口，由账号默认回复和商品首次回复各自实现。
@@ -58,7 +73,8 @@ const aiQuoteValidity = 30 * time.Minute
 // replyRecordPersistTimeout 是发送结果不确定时写入隔离状态允许使用的最长时间。
 const replyRecordPersistTimeout = 5 * time.Second
 
-// APIReplier 外部 API 回复（优先级1）。返回 nil 表示无回复。
+// APIReplier 外部 Agent 回复（优先级2，位于关键词之后、AI 之前）。返回 nil 表示不接手，由后续规则回复。
+// 实现方一旦接手并自行发送，应返回 Skip=true 的结果，避免后续规则重复回复；生产实现见 AgentReplier。
 type APIReplier interface {
 	Reply(ctx context.Context, m ChatMessage) (*ReplyResult, error)
 }
@@ -72,6 +88,8 @@ type AIReplier interface {
 type ReplyMessage struct {
 	// ObservedAt 保留买家消息原始接纳时间，手动恢复不允许旧生成结果补发。
 	ObservedAt int64
+	// Generative 区分 Agent/AI 与固定规则，供发送端按最新接管范围拦截。
+	Generative bool
 	// AccountID 是回复所属账号标识。
 	AccountID string
 	// ChatID 是目标聊天会话标识。
@@ -82,6 +100,8 @@ type ReplyMessage struct {
 	Text string
 	// ImageURL 是可选的来源图片地址；上传和尺寸处理由聊天应用完成。
 	ImageURL string
+	// LibraryImageID 是可选的图片库图片主键；与 ImageURL 互斥，读取、上传和尺寸处理由聊天应用完成。
+	LibraryImageID int64
 }
 
 // ReplySendResult 是聊天应用投递完整回复后的分段确认结果。
@@ -109,6 +129,10 @@ type ReplyService struct {
 	// delivery 是生产自动回复使用的聊天应用完整消息发送端口。
 	delivery ReplyDelivery
 	logger   *slog.Logger
+	// manualTakeover 是账号级人工介入跟踪器，在账号构造期间一次性设置后只读；为空时不做人工介入门禁。
+	manualTakeover *manualTakeoverTracker
+	// manualRequests 返回当前业务处理器，用于发送“买家请求人工客服”通知；为空或处理器未实现端口时只记录日志。
+	manualRequests func() Handler
 }
 
 // NewReplyService 构造。
@@ -134,19 +158,34 @@ func newReplyService(cookieID string, store *db.Store, delivery ReplyDelivery, a
 	return service
 }
 
-// Handle 由 Account 在防抖后处理 m；ctx 控制生成与发送，先核验会话保护，再尝试首次回复和四级回复。
+// Handle 由 Account 在防抖后处理 m；ctx 控制生成与发送，先核验会话保护，再尝试首次回复和普通回复。
 // replyErr 返回生成、投递或持久化故障；成功、无匹配和被保护跳过均返回 nil。
 func (r *ReplyService) Handle(ctx context.Context, m ChatMessage) (replyErr error) {
 	if m.ObservedAt <= 0 {
 		m.ObservedAt = time.Now().UnixMilli()
 	}
-	// paused、pauseErr 在调用 API、AI 或商品首次回复前停止已被人工接管的会话。
-	paused, pauseErr := r.replyPaused(ctx, m.ChatID, m.ObservedAt)
+	if r.store != nil && r.store.MessageFilters != nil && m.MessageType != "system" {
+		// rules、filterErr 在 API/关键词/AI/商品兜底生成前读取当前账号的回复过滤词。
+		rules, filterErr := r.store.MessageFilters.EnabledForAccount(ctx, r.cookieID, db.MessageFilterSkipReply)
+		if filterErr != nil {
+			return filterErr
+		}
+		if db.MatchEnabled(m.Text, rules) {
+			r.logger.DebugContext(ctx, "自定义消息过滤跳过自动回复")
+			return nil
+		}
+	}
+	// gate、pauseErr 在调用 Agent、AI 或固定规则前核验持久化接管范围。
+	gate, pauseErr := readReplyGate(ctx, r.store, r.cookieID, m.ChatID, m.ObservedAt)
 	if pauseErr != nil {
 		return pauseErr
 	}
-	if paused {
-		r.logger.DebugContext(ctx, "人工接管期间跳过自动回复", "chat_id", m.ChatID)
+	if gate.skipAll() {
+		// 即使暂停全部，买家仍可请求人工；该分支不会发送规则回复。
+		if res := r.keywordReply(ctx, m); res != nil && res.NotifyManual {
+			r.requestManualReply(ctx, m)
+		}
+		r.logger.DebugContext(ctx, "人工接管期间跳过全部自动回复", "chat_id", m.ChatID)
 		return nil
 	}
 	// nextCtx、allowed、claimErr 为此会话入站正文领取冷却处理权，先于任何生成或首次回复。
@@ -173,14 +212,31 @@ func (r *ReplyService) Handle(ctx context.Context, m ChatMessage) (replyErr erro
 		}
 		return err
 	}
+	// 首次回复可能耗时，重新读取接管范围再决定是否调用生成服务。
+	gate, pauseErr = readReplyGate(ctx, r.store, r.cookieID, m.ChatID, m.ObservedAt)
+	if pauseErr != nil || gate.skipAll() {
+		return pauseErr
+	}
 	// res 用于本次流程后续判断的响应
-	res := r.resolve(ctx, m)
+	res := r.resolveWithGate(ctx, m, gate)
 	if res == nil {
 		r.logger.DebugContext(ctx, "自动回复未命中任何规则，不回复")
 		return nil
 	}
+	if res.NotifyManual {
+		// 本条固定确认语可先送达；随后持久化转人工，空回复或失败也会执行。
+		defer r.requestManualReply(ctx, m)
+	}
 	if res.Skip {
 		r.logger.DebugContext(ctx, "自动回复命中空回复规则，不发送", "reply_source", res.Source)
+		return nil
+	}
+	if res.ItemFallback {
+		// fallbackErr 保留兜底检查点或单段发送失败，失败状态绝不继续进入账号默认回复覆盖链。
+		if fallbackErr := r.deliverItemFallback(ctx, m, res); fallbackErr != nil {
+			return fallbackErr
+		}
+		r.logger.InfoContext(ctx, "商品兜底回复已处理", "reply_source", res.Source)
 		return nil
 	}
 	// started 是投递开始时刻，用于输出一条消息一行的回复决策摘要耗时。
@@ -219,7 +275,8 @@ func (r *ReplyService) handleItemGreeting(ctx context.Context, m ChatMessage) {
 	if strings.TrimSpace(rule.ReplyImageURL) != "" {
 		res.ImageURL = rule.ReplyImageURL
 	}
-	if res.Text == "" && res.ImageURL == "" {
+	res.LibraryImageID = rule.ReplyLibraryImageID
+	if res.Text == "" && res.ImageURL == "" && res.LibraryImageID == 0 {
 		return
 	}
 	// deliverErr 保存首次回复投递错误，仅记录日志不阻断后续回复。
@@ -235,11 +292,11 @@ func (r *ReplyService) deliver(ctx context.Context, m ChatMessage, res *ReplyRes
 		return nil
 	}
 	// paused、pauseErr 防止生成回复期间到达的人工消息穿透一次性领取与投递。
-	paused, pauseErr := r.replyPaused(ctx, m.ChatID, m.ObservedAt)
+	gate, pauseErr := readReplyGate(ctx, r.store, r.cookieID, m.ChatID, m.ObservedAt)
 	if pauseErr != nil {
 		return pauseErr
 	}
-	if paused {
+	if gate.skipAll() || gate.skipGenerative() && isGenerativeReply(res.Source) {
 		return ErrReplyTakeover
 	}
 	// record 用于本次流程后续判断的record
@@ -249,7 +306,7 @@ func (r *ReplyService) deliver(ctx context.Context, m ChatMessage, res *ReplyRes
 		var claimed bool
 		// err 用于本次流程后续判断的err
 		var err error
-		record, claimed, err = r.records(res).ClaimRecord(ctx, r.cookieID, m.ChatID, res.Text != "", res.ImageURL != "")
+		record, claimed, err = r.records(res).ClaimRecord(ctx, r.cookieID, m.ChatID, res.Text != "", res.hasImage())
 		if err != nil {
 			return fmt.Errorf("领取%s回复发送任务: %w", res.Source, err)
 		}
@@ -272,14 +329,15 @@ func (r *ReplyService) records(res *ReplyResult) onceRecordStore {
 // replyErr 保留投递和本地结果保存失败，冷却与 reply_once 分别按真实分段事实收口。
 func (r *ReplyService) handleWithDelivery(ctx context.Context, m ChatMessage, res *ReplyResult, record db.DefaultReplyRecord) (replyErr error) {
 	// message 保存本次仍需发送的完整回复；已成功的 reply_once 分段会被剔除。
-	message := ReplyMessage{ObservedAt: m.ObservedAt, AccountID: r.cookieID, ChatID: m.ChatID, ToUserID: m.SenderUserID, Text: res.Text, ImageURL: res.ImageURL}
+	message := ReplyMessage{ObservedAt: m.ObservedAt, Generative: isGenerativeReply(res.Source), AccountID: r.cookieID, ChatID: m.ChatID, ToUserID: m.SenderUserID, Text: res.Text, ImageURL: res.ImageURL, LibraryImageID: res.LibraryImageID}
 	if record.ImageSent {
 		message.ImageURL = ""
+		message.LibraryImageID = 0
 	}
 	if record.TextSent {
 		message.Text = ""
 	}
-	if strings.TrimSpace(message.Text) == "" && strings.TrimSpace(message.ImageURL) == "" {
+	if strings.TrimSpace(message.Text) == "" && strings.TrimSpace(message.ImageURL) == "" && message.LibraryImageID == 0 {
 		return nil
 	}
 	// claimErr 在任何外部副作用前持久化占用；失去代次时一次性任务尚未发送，可安全释放。
@@ -340,6 +398,11 @@ func (r *ReplyService) handleWithDelivery(ctx context.Context, m ChatMessage, re
 	return nil
 }
 
+// isGenerativeReply 判断自动回复来源是否属于账号接管范围中的 Agent 或 AI。
+func isGenerativeReply(source string) bool {
+	return source == "AI" || source == "API" || source == agentReplySource
+}
+
 // markReplyFailure 持久化确定未发送的默认回复失败状态，并反馈状态写入错误。
 func (r *ReplyService) markReplyFailure(ctx context.Context, res *ReplyResult, m ChatMessage, sendErr error) error {
 	if res.ReplyOnce && m.ChatID != "" {
@@ -373,22 +436,33 @@ func (r *ReplyService) markReplyUncertain(ctx context.Context, res *ReplyResult,
 	}
 }
 
-// resolve 按优先级确定回复内容（不发送）。
+// resolve 按优先级确定回复内容（不发送），不做人工介入门禁。
 func (r *ReplyService) resolve(ctx context.Context, m ChatMessage) *ReplyResult {
-	// 优先级1：API 回复。
+	return r.resolveWithGate(ctx, m, manualTakeoverGate{})
+}
+
+// resolveWithGate 按优先级确定回复内容（不发送）；gate 处于暂停窗口时跳过 Agent 与 AI 两级。
+func (r *ReplyService) resolveWithGate(ctx context.Context, m ChatMessage, gate manualTakeoverGate) *ReplyResult {
+	// 优先级1：关键词匹配。人工配置的规则始终优先，命中（含空回复规则）后不再询问 Agent。
+	if res := r.keywordReply(ctx, m); res != nil {
+		return res
+	}
+	if gate.skipGenerative() {
+		r.logger.DebugContext(ctx, "会话处于人工介入暂停窗口，跳过 Agent 与 AI 回复", "reply_skipped", "manual_takeover")
+		return r.fixedFallback(ctx, m)
+	}
+
+	// 优先级2：外部 Agent 回复。实现方可自行设置来源标签，未设置时沿用历史标签 "API"。
 	if r.api != nil {
 		if // res、err 用于本次流程后续判断的res、err
 		res, err := r.api.Reply(ctx, m); err != nil {
 			r.logger.ErrorContext(ctx, "API 回复失败", "err", err)
 		} else if res != nil {
-			res.Source = "API"
+			if res.Source == "" {
+				res.Source = "API"
+			}
 			return res
 		}
-	}
-
-	// 优先级2：关键词匹配。
-	if res := r.keywordReply(ctx, m); res != nil {
-		return res
 	}
 
 	// 优先级3：AI 回复。
@@ -402,7 +476,23 @@ func (r *ReplyService) resolve(ctx context.Context, m ChatMessage) *ReplyResult 
 		}
 	}
 
-	// 优先级4：默认回复。
+	return r.fixedFallback(ctx, m)
+}
+
+// fixedFallback 在生成式回复未接手或暂停时按旧商品、商品兜底、账号默认顺序匹配。
+func (r *ReplyService) fixedFallback(ctx context.Context, m ChatMessage) *ReplyResult {
+	// 优先使用已有的商品专属回复，避免新配置覆盖旧规则。
+	if m.ItemID != "" && r.store != nil && r.store.ItemReps != nil {
+		// itemReply、itemErr 保留旧商品回复兼容结果；读取错误按未命中处理。
+		if itemReply, itemErr := r.store.ItemReps.Get(ctx, r.cookieID, m.ItemID); itemErr == nil && itemReply != nil && strings.TrimSpace(itemReply.ReplyContent) != "" {
+			return &ReplyResult{Text: formatReplyWithItem(itemReply.ReplyContent, m), Source: "默认"}
+		}
+	}
+	// 优先级5：常规回复与旧商品回复都未命中时才尝试独立商品兜底。
+	if fallback := r.itemFallback(ctx, m); fallback != nil {
+		return fallback
+	}
+	// 优先级6：账号默认回复继续保持末级回退。
 	return r.defaultReply(ctx, m)
 }
 
@@ -540,33 +630,26 @@ func containsItemID(rawItemIDs string, target string) bool {
 
 // keywordResult 封装关键词结果业务协调。
 func (r *ReplyService) keywordResult(kw db.Keyword, m ChatMessage) *ReplyResult {
-	if kw.Type == "image" && kw.ImageURL != "" {
-		return &ReplyResult{ImageURL: kw.ImageURL, Source: "关键词"}
+	if kw.Type == "image" && (kw.ImageURL != "" || kw.LibraryImageID > 0) {
+		return &ReplyResult{ImageURL: kw.ImageURL, LibraryImageID: kw.LibraryImageID, Source: "关键词", NotifyManual: kw.NotifyManual}
 	}
 	if strings.TrimSpace(kw.Reply) == "" {
-		return &ReplyResult{Skip: true, Source: "关键词"} // EMPTY_REPLY
+		return &ReplyResult{Skip: true, Source: "关键词", NotifyManual: kw.NotifyManual} // EMPTY_REPLY
 	}
-	return &ReplyResult{Text: formatReply(kw.Reply, m), Source: "关键词"}
+	return &ReplyResult{Text: formatReply(kw.Reply, m), Source: "关键词", NotifyManual: kw.NotifyManual}
 }
 
 // defaultReply 默认回复。移植自 get_default_reply：
 // 指定商品回复优先 → 账号默认回复（reply_once 防重复 + 变量替换）。
 // defaultReply 封装default回复业务协调。
 func (r *ReplyService) defaultReply(ctx context.Context, m ChatMessage) *ReplyResult {
-	// 1. 指定商品回复。
-	if m.ItemID != "" {
-		if // ir、err 用于本次流程后续判断的ir、err
-		ir, err := r.store.ItemReps.Get(ctx, r.cookieID, m.ItemID); err == nil && ir != nil && strings.TrimSpace(ir.ReplyContent) != "" {
-			return &ReplyResult{Text: formatReplyWithItem(ir.ReplyContent, m), Source: "默认"}
-		}
-	}
-	// 2. 账号默认回复。
+	// 商品专属回退已经由 resolve 在兜底前独立判定；本函数只保留账号默认回复。
 	dr, err := r.store.DefaultReps.Get(ctx, r.cookieID)
 	if err != nil || dr == nil || !dr.Enabled {
 		return nil
 	}
 	// 文字和图片都为空 → 空回复标记。
-	if strings.TrimSpace(dr.ReplyContent) == "" && strings.TrimSpace(dr.ReplyImageURL) == "" {
+	if strings.TrimSpace(dr.ReplyContent) == "" && strings.TrimSpace(dr.ReplyImageURL) == "" && dr.ReplyLibraryImageID == 0 {
 		return &ReplyResult{Skip: true, Source: "默认"}
 	}
 	// res 用于本次流程后续判断的响应
@@ -582,6 +665,7 @@ func (r *ReplyService) defaultReply(ctx context.Context, m ChatMessage) *ReplyRe
 	if strings.TrimSpace(dr.ReplyImageURL) != "" {
 		res.ImageURL = dr.ReplyImageURL
 	}
+	res.LibraryImageID = dr.ReplyLibraryImageID
 	return res
 }
 

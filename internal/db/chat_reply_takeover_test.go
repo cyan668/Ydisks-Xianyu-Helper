@@ -34,6 +34,11 @@ func TestMultiDB_ChatReplyTakeover(t *testing.T) {
 			if err := store.Chats.SetManualReplyPauseMinutes(ctx, account, 10); err != nil { // err 为明确启用十分钟的配置结果。
 				t.Fatal(err)
 			}
+			// setting、settingErr 验证兼容分钟入口不会覆盖官方独立保存的人工接管范围。
+			setting, settingErr := store.Cookies.GetManualTakeoverSetting(ctx, account)
+			if settingErr != nil || setting.Minutes != 10 || setting.Scope != ManualTakeoverScopeAI {
+				t.Fatalf("旧分钟设置破坏范围=%+v err=%v", setting, settingErr)
+			}
 			if err := store.Chats.RecordManualReply(ctx, account, "chat-a", "manual-key", now, now); err != nil { // err 为首次人工事件持久化结果。
 				t.Fatal(err)
 			}

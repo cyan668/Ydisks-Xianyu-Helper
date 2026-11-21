@@ -8,11 +8,12 @@ getItemPublishBatches,
 getItems,
 getShippingRules,
 } from '../api';
-import { batchStatusClass,batchStatusText } from '../batchState';
+import { batchStatusClass,batchStatusText,toBatchFallbackCategory } from '../batchState';
 import { BatchPhaseIndicator } from '../components/BatchPhaseIndicator';
+import { CategoryCandidatePicker } from '../components/CategoryCandidatePicker';
 import ItemTable from '../components/ItemTable';
 import { ManualLocationPicker } from '../components/ManualLocationPicker';
-import { consumeSelectedFile } from '../fileInput';
+import { consumeSelectedFile } from '../../../../shared/browser/fileInput';
 import { useItemPublishBatch } from '../hooks';
 import { useItemActions } from '../itemActions';
 import { matchesRuleCoverageFilter,paginateItems,TRADE_AUTOMATION_TRIGGERS,type RuleCoverageFilter } from '../ruleCoverage';
@@ -114,6 +115,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
     batchCategoryKeyword,
     setBatchCategoryKeyword,
     batchCategoryLoading,
+    batchCategoryCandidates,
     batchFallbackCategory,
     setBatchFallbackCategory,
     batchPreview,
@@ -166,6 +168,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
     publishCategoryKeyword,
     setPublishCategoryKeyword,
     publishCategoryLoading,
+    publishCategoryCandidates,
     publishCategory,
     setPublishCategory,
     selectedItem,
@@ -320,7 +323,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
             </button>
             <button
               onClick={openAddModal}
-              className="px-5 py-3 rounded-2xl font-bold bg-gray-900 text-white hover:bg-gray-800 transition-colors flex items-center gap-2 shadow-lg"
+              className="px-5 py-3 rounded-2xl font-bold bg-contrast text-on-contrast hover:bg-contrast/90 transition-colors flex items-center gap-2 shadow-lg"
             >
               <Plus className="w-4 h-4" />
               添加商品
@@ -490,7 +493,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                       </button>
                       <button
                         onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => onConfigureDelivery(item)}
-                        className={`w-full flex items-center justify-between gap-1 px-2.5 py-2 rounded-lg text-[11px] font-extrabold transition-all ${hasRule ? 'bg-gray-900 text-white hover:bg-black' : 'bg-brand text-white hover:bg-brand-highlight shadow-md shadow-blue-100'}`}
+                        className={`w-full flex items-center justify-between gap-1 px-2.5 py-2 rounded-lg text-[11px] font-extrabold transition-all ${hasRule ? 'bg-contrast text-on-contrast hover:bg-contrast/90' : 'bg-brand text-on-contrast hover:bg-brand-highlight shadow-md shadow-blue-100'}`}
                       >
                         <span className="flex items-center gap-1.5"><Link2 className="w-3.5 h-3.5" />{deliveryRuleCount > 0 ? `${deliveryRuleCount} 条发货规则` : hasRule ? '查看发货规则' : '关联发货规则'}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
@@ -639,6 +642,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                     {publishCategoryLoading ? '匹配中...' : '获取类目'}
                   </button>
                 </div>
+                <CategoryCandidatePicker candidates={publishCategoryCandidates} selectedCatId={publishCategory?.cat_id} onSelect={setPublishCategory} />
                 {publishCategory ? (
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2 text-sm">
                     <div><span className="font-bold text-gray-900">{publishCategory.cat_name}</span><span className="ml-2 font-mono text-xs text-gray-500">{publishCategory.cat_id} · 频道 {publishCategory.channel_cat_id}</span></div>
@@ -784,6 +788,11 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                         {batchCategoryLoading ? '匹配中...' : '获取类目'}
                       </button>
                     </div>
+                    <CategoryCandidatePicker
+                      candidates={batchCategoryCandidates}
+                      selectedCatId={batchFallbackCategory.catId}
+                      onSelect={/* 把点选的候选类目写回批量默认类目。 */ candidate => setBatchFallbackCategory(toBatchFallbackCategory(candidate))}
+                    />
                     {batchFallbackCategory.catId ? (
                       <div className="flex min-h-[46px] items-center justify-between gap-3 border-t border-amber-200 pt-3">
                         <div className="min-w-0">
@@ -879,8 +888,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                       <p className="mt-3 leading-5 text-blue-800">
                         每一组依次写“卡密组 ID : 每件发送几份 : 等待几秒”。份数不写时按 1 份处理，等待时间不写时立即发送。需要发送多种卡密时，用英文分号 <code className="font-bold">;</code> 隔开。
                       </p>
-                    </div>
-                    <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white">
+                    </div>                    <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-gray-50 text-gray-500">
                           <tr>
@@ -897,7 +905,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                             ['价格', '每个商品都要填', '只填数字，例如 19.90'],
                             ['原价', '可以留空', '需要展示划线原价时填写，例如 29.90'],
                             ['库存', '可以留空', '留空按 1 件处理；填写时必须大于 0'],
-                            ['邮费模式', '可以留空', '留空表示包邮；包邮填 free，固定邮费填 fixed'],
+                            ['邮费模式', '可以留空', '留空表示包邮。包邮填 free（或“包邮”）；网盘、虚拟资源等无需邮寄填 none（或“无需邮寄”）；按距离计费填 distance；固定邮费填 fixed'],
                             ['邮费', '邮费模式填 fixed 时填写', '只填数字，例如 8.00'],
                             ['图片', '每个商品都要填', '填写 zip 内图片路径或图片网址；多张图片用英文分号隔开'],
                             ['类目ID', '需要指定当前行默认类目时填写', '必须和“类目名称、频道类目ID”同时填写；优先于自动识别'],
@@ -905,9 +913,11 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                             ['频道类目ID', '覆盖类目时必填', '必须填写闲鱼返回的准确频道类目 ID'],
                             ['淘宝类目ID', '按闲鱼返回填写', '“电子资料”无淘宝类目 ID，保持为空'],
                             ['付款发货启用', '需要付款后自动发货时填写', '填“是”表示开启；不需要时填“否”或留空'],
-                            ['付款发货内容', '“付款发货启用”填“是”时填写', '从“卡密库存”页面取得卡密组 ID，按上方示例填写'],
+                            ['付款发货内容', '“付款发货启用”填“是”时填写', '从“卡密库存”页面取得卡密组 ID，按上方示例填写；每个商品发不同链接时，填共用发货模板 T模板ID（如 T1、T1:30），链接写在“变量.xxx”列，导入不会新建卡密或模板'],
                             ['评价赠品启用', '需要评价赠品时填写', '填“是”表示开启；不需要时填“否”或留空'],
-                            ['评价赠品内容', '“评价赠品启用”填“是”时填写', '格式和付款发货内容相同，也可以同时发送多个卡密组'],
+                            ['评价赠品内容', '“评价赠品启用”填“是”时填写', '格式和付款发货内容相同，也可以同时发送多个卡密组或使用 T模板ID'],
+                            ['变量.xxx', '使用的发货模板含 {{custom.xxx}} 时填写', '表头写“变量.”加变量名，例如 变量.link；每行填本商品的取值，如网盘链接，可包含冒号和分号'],
+                            ['模板卡密.xxx', '使用的发货模板含 {{cards.xxx}} 时填写', '表头写“模板卡密.”加变量名；每行填“卡密组ID:每件份数”，例如 101:1'],
                             ['求评价启用', '需要自动求评价时填写', '填“是”表示开启；不需要时填“否”或留空'],
                             ['求评价等待小时', '“求评价启用”填“是”时填写', '填写等待小时数；留空按 72 小时处理'],
                             ['求评价文案', '“求评价启用”填“是”时填写', '填写要发送给买家的求评价消息'],
@@ -1066,7 +1076,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
               {(batchPhase === 'running' || batchPhase === 'done') && batchDetail && (
                 <div className="flex gap-3 w-full">
                   {batchDetail.status === 'running' ? (
-                    <button disabled={batchLoading} onClick={handleCancelBatch} className="flex-1 px-6 py-3.5 rounded-xl bg-gray-900 text-white hover:bg-black font-bold">
+                    <button disabled={batchLoading} onClick={handleCancelBatch} className="flex-1 px-6 py-3.5 rounded-xl bg-contrast text-on-contrast hover:bg-contrast/90 font-bold">
                       取消任务
                     </button>
                   ) : batchDetail.status === 'canceling' ? (
@@ -1074,7 +1084,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                       正在保存远端结果并安全取消…
                     </button>
                   ) : (
-                    <button onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => window.open(`/api/v1/items/publish-batches/${batchDetail.id}/result.csv`, '_blank')} className="flex-1 px-6 py-3.5 rounded-xl bg-gray-900 text-white hover:bg-black font-bold">
+                    <button onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => window.open(`/api/v1/items/publish-batches/${batchDetail.id}/result.csv`, '_blank')} className="flex-1 px-6 py-3.5 rounded-xl bg-contrast text-on-contrast hover:bg-contrast/90 font-bold">
                       下载结果
                     </button>
                   )}
