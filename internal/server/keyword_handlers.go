@@ -123,18 +123,6 @@ type messageFilterRequest struct {
 	Enabled bool `json:"enabled"`
 }
 
-// messageFilterWriteRequest 为更新接口提供完整字段，并在每次保存时核对账号归属。
-type messageFilterWriteRequest struct {
-	// CookieID 是过滤规则当前所属账号。
-	CookieID string `json:"cookie_id"`
-	// Keyword 是忽略大小写的子串过滤词。
-	Keyword string `json:"keyword"`
-	// Action 只能指定跳过回复或通知之一。
-	Action keywords.MessageFilterAction `json:"action"`
-	// Enabled 表示当前动作是否生效。
-	Enabled bool `json:"enabled"`
-}
-
 // mountKeywordsReal 注册关键词回复兼容路由。
 func (s *Server) mountKeywordsReal(r chi.Router) {
 	r.Get("/keywords/{cid}", s.listKeywords)
@@ -164,7 +152,7 @@ func keywordUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 // writeKeywordError 将应用层错误映射为现有关键词接口的 HTTP 语义。
-func writeKeywordError(w http.ResponseWriter, err error, fallback string) {
+func writeKeywordError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
 	if err == nil {
 		return
 	}
@@ -182,7 +170,7 @@ func writeKeywordError(w http.ResponseWriter, err error, fallback string) {
 	case errors.Is(err, keywords.ErrInvalidInput):
 		writeErr(w, http.StatusBadRequest, "请求参数无效")
 	default:
-		writeErr(w, http.StatusInternalServerError, fallback)
+		writeInternalErr(w, r, http.StatusInternalServerError, fallback, err)
 	}
 }
 
@@ -198,7 +186,7 @@ func (s *Server) listKeywords(w http.ResponseWriter, r *http.Request) {
 	// rows 保存应用层查询结果。
 	rows, err := s.keywordApplication().List(r.Context(), userID, cookieID)
 	if err != nil {
-		writeKeywordError(w, err, "查询失败")
+		writeKeywordError(w, r, err, "查询失败")
 		return
 	}
 	// result 保存 HTTP 基础响应，隐藏数据库模型和内部字段。
@@ -222,7 +210,7 @@ func (s *Server) listKeywordsWithItemID(w http.ResponseWriter, r *http.Request) 
 	// rows 保存应用层查询结果。
 	rows, err := s.keywordApplication().List(r.Context(), userID, cookieID)
 	if err != nil {
-		writeKeywordError(w, err, "查询失败")
+		writeKeywordError(w, r, err, "查询失败")
 		return
 	}
 	// result 保存带商品字段的 HTTP 响应。
@@ -246,7 +234,7 @@ func (s *Server) listKeywordsWithType(w http.ResponseWriter, r *http.Request) {
 	// rows 保存应用层查询结果。
 	rows, err := s.keywordApplication().List(r.Context(), userID, cookieID)
 	if err != nil {
-		writeKeywordError(w, err, "查询失败")
+		writeKeywordError(w, r, err, "查询失败")
 		return
 	}
 	// result 保存带类型字段的 HTTP 响应。
@@ -276,7 +264,7 @@ func (s *Server) addKeyword(w http.ResponseWriter, r *http.Request) {
 	}
 	// _, err 表示创建操作的结果；ID 对兼容响应不向客户端暴露。
 	if _, err := s.keywordApplication().Add(r.Context(), userID, cookieID, keywords.Draft{Keyword: request.Keyword, Expressions: request.Expressions, MatchType: request.MatchType, Reply: request.Reply, Type: "text"}); err != nil {
-		writeKeywordError(w, err, "添加失败")
+		writeKeywordError(w, r, err, "添加失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -307,7 +295,7 @@ func (s *Server) addKeywordWithItemID(w http.ResponseWriter, r *http.Request) {
 		}
 		// err 表示批量替换规则的应用服务错误。
 		if err := s.keywordApplication().Replace(r.Context(), userID, cookieID, drafts); err != nil {
-			writeKeywordError(w, err, "保存失败")
+			writeKeywordError(w, r, err, "保存失败")
 			return
 		}
 		writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -316,7 +304,7 @@ func (s *Server) addKeywordWithItemID(w http.ResponseWriter, r *http.Request) {
 	// id 是新建规则的持久化标识；兼容响应保留该字段。
 	id, err := s.keywordApplication().Add(r.Context(), userID, cookieID, keywords.Draft{Keyword: request.Keyword, Expressions: request.Expressions, MatchType: request.MatchType, Reply: request.Reply, ItemID: request.ItemID, ItemIDs: request.ItemIDs, Type: request.Type, ImageURL: request.ImageURL, LibraryImageID: request.LibraryImageID, NotifyManual: request.NotifyManual})
 	if err != nil {
-		writeKeywordError(w, err, "添加失败")
+		writeKeywordError(w, r, err, "添加失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, mutationIDResponse{Success: true, ID: id})
@@ -347,7 +335,7 @@ func (s *Server) updateKeywordByID(w http.ResponseWriter, r *http.Request) {
 	// updateErr 表示应用层按商品范围字段更新规则的结果。
 	updateErr := s.keywordApplication().Update(r.Context(), userID, cookieID, id, keywords.Draft{Keyword: request.Keyword, Expressions: request.Expressions, MatchType: request.MatchType, Reply: request.Reply, ItemID: request.ItemID, ItemIDs: request.ItemIDs, Type: request.Type, ImageURL: request.ImageURL, LibraryImageID: request.LibraryImageID, NotifyManual: request.NotifyManual})
 	if updateErr != nil {
-		writeKeywordError(w, updateErr, "保存失败")
+		writeKeywordError(w, r, updateErr, "保存失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -371,7 +359,7 @@ func (s *Server) deleteKeywordByID(w http.ResponseWriter, r *http.Request) {
 	// deleteErr 表示应用层删除结果。
 	deleteErr := s.keywordApplication().DeleteByID(r.Context(), userID, cookieID, id)
 	if deleteErr != nil {
-		writeKeywordError(w, deleteErr, "关键字不存在")
+		writeKeywordError(w, r, deleteErr, "关键字不存在")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -394,7 +382,7 @@ func (s *Server) deleteKeyword(w http.ResponseWriter, r *http.Request) {
 	// deleteErr 表示应用层删除结果。
 	deleteErr := s.keywordApplication().DeleteByIndex(r.Context(), userID, cookieID, index)
 	if deleteErr != nil {
-		writeKeywordError(w, deleteErr, "关键字不存在")
+		writeKeywordError(w, r, deleteErr, "关键字不存在")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -449,7 +437,7 @@ func (s *Server) getItemReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeKeywordError(w, err, "查询失败")
+		writeKeywordError(w, r, err, "查询失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, itemReplyResponse{ItemID: row.ItemID, CookieID: row.CookieID, ReplyContent: row.ReplyContent})
@@ -475,7 +463,7 @@ func (s *Server) setItemReply(w http.ResponseWriter, r *http.Request) {
 	}
 	// err 表示应用层写入结果。
 	if err := s.keywordApplication().SetItemReply(r.Context(), userID, cookieID, itemID, request.ReplyContent); err != nil {
-		writeKeywordError(w, err, "保存失败")
+		writeKeywordError(w, r, err, "保存失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -494,7 +482,7 @@ func (s *Server) deleteItemReply(w http.ResponseWriter, r *http.Request) {
 	}
 	// err 表示应用层删除结果。
 	if err := s.keywordApplication().DeleteItemReply(r.Context(), userID, cookieID, itemID); err != nil {
-		writeKeywordError(w, err, "删除失败")
+		writeKeywordError(w, r, err, "删除失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -542,7 +530,7 @@ func (s *Server) listItemFallbacks(w http.ResponseWriter, r *http.Request) {
 	// rows、err 保存当前用户账号范围的商品兜底规则及查询错误。
 	rows, err := s.keywordApplication().ListItemFallbacks(r.Context(), userID, r.URL.Query().Get("cookie_id"))
 	if err != nil {
-		writeKeywordError(w, err, "查询失败")
+		writeKeywordError(w, r, err, "查询失败")
 		return
 	}
 	// result 保存不包含数据库状态和发送台账的配置 DTO。
@@ -574,7 +562,7 @@ func (s *Server) saveItemFallback(w http.ResponseWriter, r *http.Request) {
 	rule := keywords.ItemFallback{CookieID: cookieID, ItemID: itemID, Enabled: request.Enabled, ReplyContent: request.ReplyContent}
 	// saveErr 保存经应用层再次校验账号归属后的持久化错误。
 	if saveErr := s.keywordApplication().SaveItemFallback(r.Context(), userID, rule); saveErr != nil {
-		writeKeywordError(w, saveErr, "保存失败")
+		writeKeywordError(w, r, saveErr, "保存失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -589,7 +577,7 @@ func (s *Server) deleteItemFallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// deleteErr 保存用户归属检查与商品兜底配置删除结果。
 	if deleteErr := s.keywordApplication().DeleteItemFallback(r.Context(), userID, chi.URLParam(r, "cookie_id"), chi.URLParam(r, "item_id")); deleteErr != nil {
-		writeKeywordError(w, deleteErr, "删除失败")
+		writeKeywordError(w, r, deleteErr, "删除失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -605,7 +593,7 @@ func (s *Server) listItemFallbackPending(w http.ResponseWriter, r *http.Request)
 	// rows、queryErr 保存限定账号范围的非正文核对摘要及读取错误。
 	rows, queryErr := s.keywordApplication().ListItemFallbackPending(r.Context(), userID, r.URL.Query().Get("cookie_id"))
 	if queryErr != nil {
-		writeKeywordError(w, queryErr, "查询待核对记录失败")
+		writeKeywordError(w, r, queryErr, "查询待核对记录失败")
 		return
 	}
 	// result 是只用于定位账号、会话、商品和已确认段数的具名 DTO。
@@ -642,7 +630,7 @@ func (s *Server) resolveItemFallbackPending(w http.ResponseWriter, r *http.Reque
 	}
 	// resolveErr 保存仅改变本地发送保护状态的核对结果。
 	if resolveErr := s.keywordApplication().ResolveItemFallbackPending(r.Context(), userID, id, request.ConfirmedSent); resolveErr != nil {
-		writeKeywordError(w, resolveErr, "解除待核对保护失败")
+		writeKeywordError(w, r, resolveErr, "解除待核对保护失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})
@@ -670,7 +658,7 @@ func (s *Server) listMessageFilters(w http.ResponseWriter, r *http.Request) {
 	// rows、queryErr 保存当前用户的过滤规则及数据库错误。
 	rows, queryErr := s.keywordApplication().ListMessageFilters(r.Context(), userID, r.URL.Query().Get("cookie_id"))
 	if queryErr != nil {
-		writeKeywordError(w, queryErr, "查询失败")
+		writeKeywordError(w, r, queryErr, "查询失败")
 		return
 	}
 	// result 保存不含正文投递历史的规则 DTO。
@@ -711,7 +699,7 @@ func (s *Server) saveMessageFilter(w http.ResponseWriter, r *http.Request) {
 	// row、saveErr 保存过滤规则服务端回读与写入错误。
 	row, saveErr := s.keywordApplication().SaveMessageFilter(r.Context(), userID, keywords.MessageFilter{ID: id, CookieID: request.CookieID, Keyword: request.Keyword, Action: request.Action, Enabled: request.Enabled})
 	if saveErr != nil {
-		writeKeywordError(w, saveErr, "保存失败")
+		writeKeywordError(w, r, saveErr, "保存失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, messageFilterResponse{ID: row.ID, CookieID: row.CookieID, Keyword: row.Keyword, Action: row.Action, Enabled: row.Enabled})
@@ -732,7 +720,7 @@ func (s *Server) deleteMessageFilter(w http.ResponseWriter, r *http.Request) {
 	}
 	// deleteErr 保存用户归属校验后的过滤规则删除错误。
 	if deleteErr := s.keywordApplication().DeleteMessageFilter(r.Context(), userID, id); deleteErr != nil {
-		writeKeywordError(w, deleteErr, "删除失败")
+		writeKeywordError(w, r, deleteErr, "删除失败")
 		return
 	}
 	writeJSON(w, http.StatusOK, operationResponse{Success: true})

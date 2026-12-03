@@ -71,6 +71,20 @@ func migrateCustomHistory(ctx context.Context, database *sql.DB, dialect Dialect
 			return err
 		}
 		if recorded >= 59 {
+			// applied 为官方 59 的最后账本事件，桥接事务刚完成时官方还停在 58。
+			var applied bool
+			// rowErr 保存读取官方迁移 59 最新账本事件的数据库错误。
+			if rowErr := database.QueryRowContext(ctx, `SELECT is_applied FROM goose_db_version WHERE version_id=59 ORDER BY id DESC LIMIT 1`).Scan(&applied); rowErr != nil && !errors.Is(rowErr, sql.ErrNoRows) {
+				return rowErr
+			}
+			// hasLibrary、schemaErr 验证重号的官方 59 确实对应官方结构，防止混账跳过迁移。
+			hasLibrary, schemaErr := migrationColumn(ctx, database, dialect, "keywords", "library_image_id")
+			if schemaErr != nil {
+				return schemaErr
+			}
+			if applied != hasLibrary {
+				return errors.New("官方迁移 59 的账本与商品图片库结构不一致，请按升级前备份核对")
+			}
 			return nil
 		}
 	}

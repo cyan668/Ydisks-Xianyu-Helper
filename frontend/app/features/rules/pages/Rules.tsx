@@ -31,17 +31,20 @@ import DeliveryQuantityEditor from '../components/DeliveryQuantityEditor';
 import ReplyRuleEditor from '../components/ReplyRuleEditor';
 import BuyerBlockPanel from '../components/BuyerBlockPanel';
 import AgentReplyPanel from '../components/AgentReplyPanel';
+import ReviewPlanEditor from '../components/ReviewPlanEditor';
+import { buildReviewActions,parseReviewPlan } from '../reviewPlan';
 import SearchableSelect from '../../../../shared/ui/SearchableSelect';
 import { useRulesData } from '../hooks';
 import { filterAutomationIssues } from '../issueState';
 import { useRuleActions } from '../ruleActions';
 import type { AutomationTriggerType,ReplyRule,RulesProps,RulesTab } from '../types';
-import { accentClasses,accountLabel,actionSummary,adjustPriceTarget,buildReviewConfig,reviewLookbackHours,cardActionsForTrigger,isDeliveryCardReady,needsAllItemsConfirmation,statusPill,triggerMeta,triggerOrder,withAllItemsConfirmation } from '../utils';
+import type { CreatedCard } from '../../../../shared/ui/cardCreate';
+import { accentClasses,accountLabel,actionSummary,adjustPriceTarget,buildReviewConfig,canUseCreatedCard,reviewLookbackHours,cardActionsForTrigger,isDeliveryCardReady,needsAllItemsConfirmation,statusPill,triggerMeta,triggerOrder,variantPatchForCreatedCard,withAllItemsConfirmation } from '../utils';
 import { ImageSourceField } from '../../../../shared/ui/ImageSourceField';
 import { PageHeader } from '../../../../shared/ui/PageHeader';
 
 // Rules 是规则 feature 在旧页面目录下保留的兼容入口组件。
-const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHandled, auditPanel: AuditPanel, greetingPanel: ItemGreetingPanel, protectionPanel: ReplyProtectionPanel, fallbackPanel: ItemFallbackPanel, filtersPanel: MessageFilterPanel, libraryImageChooser }) => {
+const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHandled, auditPanel: AuditPanel, greetingPanel: ItemGreetingPanel, protectionPanel: ReplyProtectionPanel, fallbackPanel: ItemFallbackPanel, filtersPanel: MessageFilterPanel, libraryImageChooser, cardCreateDialog: CardCreateDialog }) => {
   // [activeTab, 解构得到当前 Hook 返回的状态和操作函数。
   const [activeTab, setActiveTab] = useState<RulesTab>('automation');
   // [selectedAccountId, 解构得到当前 Hook 返回的状态和操作函数。
@@ -88,6 +91,7 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
     automationTriggerCounts,
     setAutomationRules,
     setCards,
+    reloadCards,
     setItems,
     loadReferenceData,
     loadAutomationRules,
@@ -122,7 +126,7 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
     currentMeta, reviewConfig, displayVariants, openAutomationRule, openNewAutomationRule, handleTriggerChange,
     handleAutomationItemChange, updateVariant, updateAdjustPriceTarget, updateAdjustPriceNotifyText, appendDeliveryContent, handleSaveAutomationRule, handleDeleteAutomation,
     handleToggleAutomation, handleResolveRunIssue, handleResolveDeferredIssue, handleAddReplyRule, handleSaveReplyRule,
-    handleDeleteReply, toast, openDefaultReplyModal, handleSaveDefaultReply, handleDeleteDefaultReply,
+    handleDeleteReply, toast, showReplyToast, openDefaultReplyModal, handleSaveDefaultReply, handleDeleteDefaultReply,
     handleClearDefaultReplyRecords,
   } = ruleActions;
 
@@ -229,6 +233,36 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
       : '编辑默认回复';
 
 
+  // cardTarget 是正在新建卡密的发货规格位置；variableKey 非空表示回填模板变量绑定。为空表示新建弹窗关闭。
+  const [cardTarget, setCardTarget] = useState<{ /** index 是发货规格行号。 */ index: number; /** variableKey 是要回填的模板变量键。 */ variableKey?: string } | null>(null);
+
+  // handleCardCreated 在卡密创建成功后刷新卡密列表，并仅在新卡密可用于自动发货时回填到发起位置。
+  const handleCardCreated = async (card: CreatedCard): Promise<void> => {
+    // target 是触发新建时记录的回填位置。
+    const target = cardTarget;
+    setCardTarget(null);
+    if (!target) return;
+    try {
+      // cardList 是刷新后的卡密列表；被更新的刷新取代时为空。
+      const cardList = await reloadCards();
+      if (!cardList) return;
+      // created 是刷新后列表中的新卡密。
+      const created = cardList.find(/* candidate 是待匹配的卡密。 */ candidate => candidate.id === card.id);
+      // variant 是发起新建的发货规格行。
+      const variant = displayVariants[target.index];
+      // usable 表示发起行仍存在且新卡密能被该位置使用。
+      const usable = !!variant && canUseCreatedCard(created, target.variableKey);
+      if (usable) {
+        updateVariant(target.index, variantPatchForCreatedCard(variant, card.id, target.variableKey));
+        showReplyToast('success', `已创建并选中「${card.name}」`);
+      } else {
+        showReplyToast('success', `已创建「${card.name}」，但暂不能用于自动发货（API 配置未就绪、已停用或类型不支持），请在下拉中确认`);
+      }
+    } catch {
+      showReplyToast('error', '卡密已创建，但刷新卡密列表失败，请稍后重试');
+    }
+  };
+
   return (
     <div className="min-w-0 space-y-8 animate-fade-in">
       <PageHeader title="自动化规则" description="配置交易自动化和客服回复。选择账号后可编辑该账号的规则。">
@@ -266,7 +300,7 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
         </div>
       </PageHeader>
 
-      <div className="flex flex-wrap gap-2 p-2 bg-gray-100/50 rounded-2xl">
+      <div className="flex flex-nowrap gap-2 overflow-x-auto p-2 bg-gray-100/50 rounded-2xl md:flex-wrap md:overflow-visible">
         {[
           { id: 'automation' as const, label: '交易自动化', icon: Zap },
           { id: 'reply' as const, label: '关键词回复', icon: MessageCircle },
@@ -285,7 +319,7 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
             <button
               key={tab.id}
               onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all ${
+              className={`inline-flex shrink-0 items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-all ${
                 activeTab === tab.id
                   ? 'bg-brand text-white shadow-md'
                   : 'bg-white text-gray-600 hover:text-ink hover:bg-gray-50'
@@ -949,7 +983,8 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
                               </select>
                             </div>
                             {variant.delivery_mode === 'template' ? (
-                              <TemplateVariantEditor index={index} variant={variant} cards={cards} deliveryTemplates={deliveryTemplates} updateVariant={updateVariant} />
+                              <TemplateVariantEditor index={index} variant={variant} cards={cards} deliveryTemplates={deliveryTemplates} updateVariant={updateVariant}
+                                onCreateCard={CardCreateDialog ? (/* variableKey 是要回填的模板变量键。 */ variableKey => setCardTarget({ index, variableKey })) : undefined} />
                             ) : (
                               <div>
                                 <label className="block text-xs font-bold text-gray-600 mb-2">卡密库存</label>
@@ -960,6 +995,7 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
                                   placeholder="请选择卡密库存"
                                   ariaLabel="卡密库存"
                                 />
+                                {CardCreateDialog && <button type="button" aria-label="新建卡密库存" className="mt-2 text-xs font-bold text-brand hover:underline" onClick={/* 新建并回填到本行卡密库存。 */ () => setCardTarget({ index })}>+ 新建卡密</button>}
 
                               </div>
                             )}
@@ -1010,8 +1046,23 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
                         <h4 className="font-black text-gray-900">求评价计划</h4>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="md:col-span-3">
+                          <label className="block text-sm font-bold text-gray-700 mb-2">计时起点</label>
+                          <select
+                            aria-label="计时起点"
+                            value={reviewConfig.basis === 'completed' ? 'completed' : 'shipped'}
+                            onChange={/* 当前回调切换求评价计时起点。 */ event => setEditingAutomationRule({
+                              ...editingAutomationRule,
+                              config_json: buildReviewConfig(editingAutomationRule.config_json, { basis: event.target.value === 'completed' ? 'completed' : 'shipped' }),
+                            })}
+                            className="w-full ios-input px-4 py-3 rounded-xl"
+                          >
+                            <option value="shipped">发货后开始计时</option>
+                            <option value="completed">买家确认收货后开始计时</option>
+                          </select>
+                        </div>
                         <div>
-                          <label className="block text-sm font-bold text-gray-700 mb-2">发货后等待小时</label>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">{reviewConfig.basis === 'completed' ? '确认收货后等待小时' : '发货后等待小时'}</label>
                           <input
                             type="number"
                             min="1"
@@ -1056,7 +1107,7 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
                           />
                         </div>
                         <div className="md:col-span-3">
-                          <label className="block text-sm font-bold text-gray-700 mb-2">仅处理最近 N 小时内发货的订单</label>
+                          <label className="block text-sm font-bold text-gray-700 mb-2">仅处理最近 N 小时内{reviewConfig.basis === 'completed' ? '确认收货' : '发货'}的订单</label>
                           <input
                             type="number"
                             min="1"
@@ -1069,21 +1120,15 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
                             })}
                             className="w-full ios-input px-4 py-3 rounded-xl"
                           />
-                          <p className="text-xs text-gray-500 mt-2">发货时间早于该窗口的订单不会求评价，避免规则停用后重新启用时给历史订单补发消息。默认值为走完全部求评流程所需时长再加 24 小时；填写值不会小于「发货后等待小时」。</p>
+                          <p className="text-xs text-gray-500 mt-2">计时起点早于该窗口的订单不会求评价，避免规则停用后重新启用时给历史订单补发消息。默认值为走完全部求评流程所需时长再加 24 小时；填写值不会小于「发货后等待小时」。</p>
                         </div>
-                        <div className="md:col-span-3">
-                          <label className="block text-sm font-bold text-gray-700 mb-2">求评价文案</label>
-                          <textarea
-                            value={editingAutomationRule.actions?.find(/* 当前回调处理集合中的单个元素。 */ action => action.action_type === 'send_text')?.message_template || ''}
-                            onChange={/* 当前回调处理用户交互或异步状态变化。 */ event => setEditingAutomationRule({
-                              ...editingAutomationRule,
-                              actions: (editingAutomationRule.actions?.length ? editingAutomationRule.actions : cardActionsForTrigger('review_missing_timeout')).map(/* 当前回调处理用户交互或异步状态变化。 */ action =>
-                                action.action_type === 'send_text' ? { ...action, message_template: event.target.value } : action
-                              ),
-                            })}
-                            className="w-full ios-input px-4 py-3 rounded-xl h-28 resize-none"
-                          />
-                        </div>
+                        <ReviewPlanEditor
+                          plan={parseReviewPlan(editingAutomationRule.actions?.length ? editingAutomationRule.actions : cardActionsForTrigger('review_missing_timeout'))}
+                          onChange={/* 当前回调把三段消息编辑结果写回规则动作。 */ plan => setEditingAutomationRule({
+                            ...editingAutomationRule,
+                            actions: buildReviewActions(plan, editingAutomationRule.actions),
+                          })}
+                        />
                       </div>
                     </section>
                   )}
@@ -1241,6 +1286,12 @@ const Rules: React.FC<RulesProps> = ({ initialDeliveryTarget, onDeliveryTargetHa
           </div>
         </div>,
         document.body
+      )}
+
+      {CardCreateDialog && cardTarget && (
+        <Suspense fallback={null}>
+          <CardCreateDialog libraryImageChooser={libraryImageChooser} onClose={/* 放弃新建，规则草稿保持不变。 */ () => setCardTarget(null)} onCreated={/* 创建成功后刷新并回填。 */ card => void handleCardCreated(card)} />
+        </Suspense>
       )}
 
       <Toast toast={toast} />

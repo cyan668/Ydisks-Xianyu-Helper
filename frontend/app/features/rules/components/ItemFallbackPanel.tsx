@@ -232,7 +232,7 @@ const ItemFallbackPanel: React.FC<ItemFallbackPanelProps> = ({ accountID, items 
           <h3 className="font-semibold text-gray-900">发送结果待核对 <span className="text-sm font-normal text-gray-500">{pending.length}</span></h3>
           <button type="button" disabled={busy} onClick={/* 用户明确刷新本地待核对摘要，不触发闲鱼平台请求。 */ () => void refreshPending()} className="text-sm text-gray-600 underline disabled:opacity-50">刷新核对记录</button>
         </div>
-        <p className="mt-1 text-sm text-gray-500">发送结果未确认 5 分钟后会进入待核对；不会自动重发。请先核对闲鱼会话。未送达的旧内容只由原会话之后的新买家消息续发。</p>
+        <p className="mt-1 text-sm text-gray-500">结果未知时立即列入核对，持续发送超过 5 分钟的记录也会列出。请先查看原闲鱼会话，再确认送达情况。</p>
         {pending.length > 0 && <ul className="mt-3 divide-y divide-gray-200">{pending.map(/* record 是当前账号可以在平台聊天中核对的未知发送摘要。 */ record => <li key={record.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
           <div className="min-w-0 text-sm"><p className="break-all font-medium text-gray-800">会话 {record.chat_id} · 商品 {record.item_id}</p><p className="mt-1 text-gray-500">已确认 {record.segments_sent}/{record.segment_count} 段{record.template_changed ? ' · 配置已变化' : ''}</p></div>
           <button type="button" disabled={busy} onClick={/* 用户先选定这条记录，再明确给出核对结论。 */ () => setReviewed(record)} className="text-sm font-bold text-blue-700 disabled:opacity-50">核对结果</button>

@@ -42,7 +42,7 @@ func (r *ReplyService) deliverItemFallback(ctx context.Context, message ChatMess
 	// index 表示待发送分段在固定回复快照中的零基序号。
 	for index := record.SegmentsSent; index < len(fallbackSegments); index++ {
 		// gate、gateErr 让每段都遵守最新接管范围；失败此时还未尝试向买家发送。
-		gate, gateErr := readReplyGate(ctx, r.store, r.cookieID, message.ChatID, message.ObservedAt)
+		gate, gateErr := readReplyGateWithTracker(ctx, r.store, r.manualTakeover, r.cookieID, message.ChatID, message.ObservedAt)
 		if gateErr != nil || gate.skipAll() {
 			return errors.Join(gateErr, ErrReplyTakeover, r.store.ItemFallbacks.MarkFailed(ctx, r.cookieID, message.ChatID, message.ItemID))
 		}

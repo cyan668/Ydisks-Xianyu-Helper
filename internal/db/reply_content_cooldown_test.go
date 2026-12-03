@@ -78,6 +78,17 @@ func TestMultiDB_ReplyContentCooldown(t *testing.T) {
 			if err := store.Chats.SetSameContentCooldownSeconds(ctx, "other-account", 3600); err != nil { // err 为另一账号独立配置。
 				t.Fatal(err)
 			}
+			// stale 模拟合并消息中最后一条丢失领取权，此前已检查的原文必须仍能生成。
+			stale := changed
+			stale.Version++
+			// err 必须显示整批发送因失效领取而被拒绝。
+			if err := store.Chats.BeginReplyContentDeliveries(ctx, []ReplyContentClaim{first, stale}, now+1); !errors.Is(err, ErrReplyContentClaimLost) {
+				t.Fatalf("失效的合并发送领取: %v", err)
+			}
+			// err 验证批次回滚后首条领取仍然有效。
+			if err := store.Chats.CheckReplyContentClaim(ctx, first, now+2); err != nil {
+				t.Fatalf("整批发送未发生，首条领取应完整回滚: %v", err)
+			}
 			// otherAccount 的同文、同会话名领取不能被第一账号占用。
 			otherAccount := expectContentClaim(t, store, "other-account", "chat-a", "same", now, true)
 			if err := store.Chats.FinishReplyContent(ctx, otherAccount); err != nil { // err 释放独立账号的空回复领取。

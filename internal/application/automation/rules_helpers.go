@@ -33,3 +33,13 @@ func firstRuleNonZero(value, fallback int) int {
 	}
 	return fallback
 }
+
+// validateTemplateCustomVariables 校验模板使用的自定义变量键都能从规则键值表中取到非空字符串。
+func validateTemplateCustomVariables(keys []string, values map[string]string) error {
+	for /* key 表示模板引用的自定义变量键。 */ _, key := range keys {
+		if strings.TrimSpace(values[key]) == "" {
+			return fmt.Errorf("请填写发货模板自定义变量 %q", key)
+		}
+	}
+	return nil
+}

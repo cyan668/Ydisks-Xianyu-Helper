@@ -12,6 +12,15 @@ import (
 	"xianyu-go/internal/xianyu/protocol"
 )
 
+// OfficialBlacklistQueryAPI 是读取单个官方会话拉黑状态的 MTOP 接口名。
+const OfficialBlacklistQueryAPI = "mtop.taobao.idlemessage.pc.blacklist.query"
+
+// OfficialBlacklistAddAPI 是拉黑单个官方会话的 MTOP 接口名。
+const OfficialBlacklistAddAPI = "mtop.taobao.idlemessage.pc.blacklist.add"
+
+// OfficialBlacklistRemoveAPI 是解除单个官方会话拉黑的 MTOP 接口名。
+const OfficialBlacklistRemoveAPI = "mtop.taobao.idlemessage.pc.blacklist.remove"
+
 // OfficialBlacklistContext 对指定 chatID 的 query/add/remove 最多发起一个 MTOP 请求，不遍历会话或自动重试。
 // cookies 是仅用于当前签名/条件写回的明文，不记录到日志；返回明确状态、响应 Cookie 及安全错误。
 func (c *ClientImpl) OfficialBlacklistContext(ctx context.Context, cookies, chatID, action string) (bool, string, error) {
@@ -24,7 +33,7 @@ func (c *ClientImpl) OfficialBlacklistContext(ctx context.Context, cookies, chat
 		version = "2.0"
 	}
 	// api 只从固定 action 枚举拼接，不接受任意接口名。
-	api := "mtop.taobao.idlemessage.pc.blacklist." + action
+	api := map[string]string{"query": OfficialBlacklistQueryAPI, "add": OfficialBlacklistAddAPI, "remove": OfficialBlacklistRemoveAPI}[action]
 	// base 允许隔离测试注入回环服务器，生产固定 HTTPS 端点。
 	base := c.OfficialBlacklistBaseURL
 	if base == "" {

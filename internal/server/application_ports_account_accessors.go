@@ -14,3 +14,18 @@ func (server *Server) accountDeleteApplication() AccountDeletePort {
 func (server *Server) loginAuditApplication() LoginAuditPort {
 	return server.applicationServiceSet().loginAudit
 }
+
+// accountLoginApplication 返回 Cookie 与二维码登录用例 Port。
+func (server *Server) accountLoginApplication() AccountLoginPort {
+	return server.applicationServiceSet().accountLogin
+}
+
+// qrLoginApplication 返回二维码平台流程用例 Port。
+func (server *Server) qrLoginApplication() QRLoginPort {
+	return server.applicationServiceSet().qrLogin
+}
+
+// accountRuntimeApplication 返回账号运行时状态用例。
+func (server *Server) accountRuntimeApplication() AccountRuntimePort {
+	return server.applicationServiceSet().accountRuntime
+}

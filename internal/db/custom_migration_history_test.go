@@ -14,14 +14,30 @@ import (
 func TestMultiDB_UpgradeCustomHistory(t *testing.T) {
 	// testKey 让各方言目标在创建 Store 前就共享隔离加密密钥。
 	t.Setenv("XIANYU_DATA_KEY", "multi-db-custom-migration-test-key")
-	// previous 是旧定制账本末尾版本；零表示官方 v1.0.16 原版。
-	for _, previous := range []int64{59, 60, 61, 62, 63, 0} {
+	// previous 是旧定制账本末尾版本；零表示纯官方库，两种官方起点单独验证。
+	for _, previous := range []int64{59, 60, 61, 62, 63} {
 		t.Run(fmt.Sprintf("from_%d", previous), func(t *testing.T) {
 			// target 是一次性新建的 SQLite、MySQL 或 PostgreSQL 数据库。
 			for _, target := range allTestTargets(t) {
 				t.Run(target.name, func(t *testing.T) {
 					defer target.cleanup()
-					verifyHistoryUpgrade(t, target, previous)
+					verifyHistoryUpgrade(t, target, previous, 58)
+				})
+			}
+		})
+	}
+}
+
+// TestMultiDB_UpgradeOfficialHistory 验证两个纯官方版本首次安装定制保护以及旧整合候选的独立账本重入。
+func TestMultiDB_UpgradeOfficialHistory(t *testing.T) {
+	t.Setenv("XIANYU_DATA_KEY", "multi-db-custom-migration-test-key")
+	// origin 是实际支持的三种升级来源，custom=64 表示原库已使用独立定制账本。
+	for _, origin := range []struct{ official, custom int64 }{{65, 0}, {72, 0}, {65, 64}} {
+		t.Run(fmt.Sprintf("official_%d_custom_%d", origin.official, origin.custom), func(t *testing.T) {
+			for _, target := range allTestTargets(t) { // target 是仅供本次用例使用的数据库。
+				t.Run(target.name, func(t *testing.T) {
+					defer target.cleanup()
+					verifyHistoryUpgrade(t, target, origin.custom, origin.official)
 				})
 			}
 		})
@@ -29,7 +45,7 @@ func TestMultiDB_UpgradeCustomHistory(t *testing.T) {
 }
 
 // verifyHistoryUpgrade 在真实数据库重建旧版本账本，确认升级不会覆盖账号配置、通知数据或定制账本。
-func verifyHistoryUpgrade(t *testing.T, target testTarget, previous int64) {
+func verifyHistoryUpgrade(t *testing.T, target testTarget, previous, officialStart int64) {
 	t.Helper()
 	// ctx 和 database 绑定本次隔离迁移夹具。
 	ctx, database := context.Background(), target.store.DB
@@ -38,23 +54,27 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous int64) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// err 模拟移除定制来源后的测试回滚结果。
-	if _, err := custom.DownTo(ctx, 0); err != nil {
-		t.Fatal(err)
+	if previous < 64 {
+		// err 将测试库还原到没有独立定制来源的版本。
+		if _, err := custom.DownTo(ctx, 0); err != nil {
+			t.Fatal(err)
+		}
+		if previous != 62 {
+			migrationFixtureExec(t, database, `DROP TABLE custom_goose_db_version`)
+		}
 	}
-	if previous != 62 { // 62 也模拟已创建空定制账本但进程中断的现场。
-		migrationFixtureExec(t, database, `DROP TABLE custom_goose_db_version`)
-	}
-	// official、err 提供官方迁移，纯官方升级保留 65，其余回到共同版本 58。
+	// official、err 提供官方迁移，用指定版本重建测试起点。
 	official, err := migrationProvider(database, target.dialect, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if previous > 0 {
-		// err 用官方迁移回滚到 fork 分叉前的版本。
-		if _, err := official.DownTo(ctx, 58); err != nil {
+	if officialStart < 72 {
+		// err 确认旧官方版本可独立重建。
+		if _, err := official.DownTo(ctx, officialStart); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if previous > 0 && previous < 64 {
 		// subdir 和 name 是原定制二进制的迁移目录映射；旧版把定制 SQL 写到官方同一张账本。
 		subdir, name := migrationTestSubdir(t, target.dialect)
 		// err 确认旧式 Goose 运行器选择当前测试方言。
@@ -93,7 +113,8 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous int64) {
 		migrationFixtureExec(t, database, `INSERT INTO buyer_blocks(user_id,cookie_id,item_id,buyer_id,reason,enabled,buyer_nick) VALUES(?,?,'','fixture-buyer','fixture',1,'nick')`, uid, cid)
 	} else if previous == 59 {
 		migrationFixtureExec(t, database, `INSERT INTO buyer_blocks(user_id,cookie_id,item_id,buyer_id,reason,enabled) VALUES(?,?,'','fixture-buyer','fixture',1)`, uid, cid)
-	} else if previous == 0 {
+	}
+	if previous == 0 || previous == 64 {
 		migrationFixtureExec(t, database, `UPDATE cookies SET manual_takeover_minutes=12,manual_takeover_scope='ai' WHERE id=?`, cid)
 	}
 	if previous >= 62 {
@@ -111,14 +132,14 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous int64) {
 			t.Fatalf("启动 %d: %v", pass, err)
 		}
 	}
-	// officialVersion、err 验证官方补齐至飞书，且通知父表重建未级联删除绑定或待发通知。
+	// officialVersion、err 验证官方补齐至 v1.1.0 的 72，且通知父表重建未级联删除绑定或待发通知。
 	officialVersion, err := official.GetDBVersion(ctx)
-	if err != nil || officialVersion != 65 {
+	if err != nil || officialVersion != 72 {
 		t.Fatalf("官方账本 %d: %v", officialVersion, err)
 	}
 	// customVersion、err 验证定制 59–63 保留原编号并执行了设置归一迁移。
 	customVersion, err := custom.GetDBVersion(ctx)
-	if err != nil || customVersion < 64 {
+	if err != nil || customVersion != 64 {
 		t.Fatalf("定制账本 %d: %v", customVersion, err)
 	}
 	for _, query := range []string{ // query 检查原通知渠道、绑定和待发送队列独立保留。
@@ -136,14 +157,47 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous int64) {
 	if previous >= 62 {
 		migrationFixtureCount(t, database, `SELECT COUNT(*) FROM chat_sessions WHERE chat_id='history-chat' AND reply_paused_until>0 AND reply_pause_version=4`, 1)
 		migrationFixtureCount(t, database, `SELECT COUNT(*) FROM chat_reply_protection WHERE same_content_cooldown_seconds=3600`, 1)
-		migrationFixtureCount(t, database, `SELECT COUNT(*) FROM cookies WHERE manual_takeover_minutes=10 AND manual_takeover_scope='all'`, 1)
+		if previous < 64 { // 仅首次执行定制 64 的源库回填旧暂停分钟数。
+			migrationFixtureCount(t, database, `SELECT COUNT(*) FROM cookies WHERE manual_takeover_minutes=10 AND manual_takeover_scope='all'`, 1)
+		}
 	}
 	if previous >= 63 {
 		migrationFixtureCount(t, database, `SELECT COUNT(*) FROM item_fallback_rules WHERE reply_content='fixture'`, 1)
 		migrationFixtureCount(t, database, `SELECT COUNT(*) FROM message_filter_rules WHERE action='skip_reply'`, 1)
 	}
-	if previous == 0 {
+	if previous == 0 || previous == 64 {
 		migrationFixtureCount(t, database, `SELECT COUNT(*) FROM cookies WHERE manual_takeover_minutes=12 AND manual_takeover_scope='ai'`, 1)
+	}
+}
+
+// TestMultiDB_CustomHistoryRejectsMixedLedgers 验证已经分账却缺失官方 59 结构时停止，并保留历史供核对。
+func TestMultiDB_CustomHistoryRejectsMixedLedgers(t *testing.T) {
+	for _, target := range allTestTargets(t) { // target 是本用例独占的三方言数据库之一。
+		t.Run(target.name, func(t *testing.T) {
+			defer target.cleanup()
+			// ctx、database 仅连接当前隔离库。
+			ctx, database := context.Background(), target.store.DB
+			// official、err 用于重建桥接完成、官方尚待从 58 继续升级的有效状态。
+			official, err := migrationProvider(database, target.dialect, "migrations")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// err 是回退官方迁移到 58 的错误。
+			if _, err := official.DownTo(ctx, 58); err != nil {
+				t.Fatal(err)
+			}
+			// err 是构造官方 59 结构缺失现场的桥接错误。
+			if err := migrateCustomHistory(ctx, database, target.dialect); err != nil {
+				t.Fatalf("有效的桥接中断点应可重入: %v", err)
+			}
+			migrationFixtureExec(t, database, `INSERT INTO goose_db_version(version_id,is_applied,tstamp) VALUES(59,?,CURRENT_TIMESTAMP)`, true)
+			// err 表示不一致迁移现场是否被拒绝。
+			if err := Migrate(ctx, database, target.dialect); err == nil {
+				t.Fatal("缺少官方 59 结构却已记入官方账本，应拒绝启动")
+			}
+			migrationFixtureCount(t, database, `SELECT COUNT(*) FROM goose_db_version WHERE version_id=59`, 1)
+			migrationFixtureCount(t, database, `SELECT COUNT(*) FROM custom_goose_db_version WHERE version_id=64`, 1)
+		})
 	}
 }
 
@@ -222,7 +276,7 @@ func TestMultiDB_ItemFallbackStaleLease(t *testing.T) {
 			}
 			// pending、err 核验过期责任已显示为用户可见人工核对。
 			pending, err := target.store.ItemFallbacks.ListPendingForUser(ctx, userID, cookieID)
-			if err != nil || len(pending) != 1 || pending[0].SegmentsSent != 1 {
+			if err != nil || len(pending) != 1 || pending[0].SegmentsSent != 1 || pending[0].Status != "uncertain" || pending[0].TemplateChanged {
 				t.Fatalf("过期责任摘要=%+v err=%v", pending, err)
 			}
 			// err 确认用户未送达结论允许原会话的下一条买家消息继续剩余一段。

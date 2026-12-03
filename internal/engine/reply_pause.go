@@ -23,6 +23,27 @@ func readReplyGate(ctx context.Context, store *db.Store, accountID, chatID strin
 	return manualTakeoverGate{paused: blocked, scopeAll: all}, err
 }
 
+// readReplyGateWithTracker 以数据库决定暂停窗口，并用实时人工标记拦住人工发送前已接纳的消息。
+// 内存标记可覆盖接管尚未落库的短暂间隔，手动恢复后到达的新消息只遵守持久化状态。
+func readReplyGateWithTracker(ctx context.Context, store *db.Store, tracker *manualTakeoverTracker, accountID, chatID string, observedAt int64) (manualTakeoverGate, error) {
+	// gate、err 保存数据库事务读取的持久化暂停状态及其错误。
+	gate, err := readReplyGate(ctx, store, accountID, chatID, observedAt)
+	if err != nil || gate.paused || tracker == nil || store == nil || store.Cookies == nil || observedAt <= 0 {
+		return gate, err
+	}
+	// markedAt、found 标识最近一次实时人工发送；该标记只补充发生在它之前的买家消息。
+	markedAt, found := tracker.manualSince(chatID)
+	if !found || markedAt.UnixMilli() < observedAt {
+		return gate, nil
+	}
+	// setting、settingErr 确定尚未落库的人工发送适用的账号暂停范围。
+	setting, settingErr := store.Cookies.GetManualTakeoverSetting(ctx, accountID)
+	if settingErr != nil || setting.Minutes <= 0 || tracker.now().Sub(markedAt) >= time.Duration(setting.Minutes)*time.Minute {
+		return gate, settingErr
+	}
+	return manualTakeoverGate{paused: true, scopeAll: setting.Scope == db.ManualTakeoverScopeAll}, nil
+}
+
 // ChatManualRequest 是买家消息命中“通知人工”关键词规则后交给业务层的非敏感通知摘要。
 type ChatManualRequest struct {
 	// AccountID 是收到消息的卖家账号标识。

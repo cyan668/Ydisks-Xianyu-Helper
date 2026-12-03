@@ -128,8 +128,35 @@ func (s *ChatStore) ClaimReplyContent(ctx context.Context, accountID, chatID, co
 
 // BeginReplyContentDelivery 在真正发送前持久化占用；崩溃后的占用只能进入人工核对，不能超时重发。
 func (s *ChatStore) BeginReplyContentDelivery(ctx context.Context, claim ReplyContentClaim, now int64) error {
+	return beginReplyContentDelivery(ctx, s.DB, claim, now)
+}
+
+// BeginReplyContentDeliveries 在单条或合并回复发出前一次性标记所有原文；任一失效即回滚全部标记。
+func (s *ChatStore) BeginReplyContentDeliveries(ctx context.Context, claims []ReplyContentClaim, now int64) error {
+	if len(claims) == 0 {
+		return nil
+	}
+	if len(claims) == 1 {
+		return s.BeginReplyContentDelivery(ctx, claims[0], now)
+	}
+	// tx、err 将各条原文的发送前检查与占用组成一笔事务。
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, claim := range claims { // claim 是其中一条原文的领取版本。
+		if err := beginReplyContentDelivery(ctx, tx, claim, now); err != nil { // err 保留失效领取或写入故障。
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// beginReplyContentDelivery 用同一条件更新单条领取，executor 可以是连接池或整批发送事务。
+func beginReplyContentDelivery(ctx context.Context, executor sqlExecer, claim ReplyContentClaim, now int64) error {
 	// result、err 只允许当前代次且没有未知分段的处理器发出下一段。
-	result, err := s.DB.ExecContext(ctx, `UPDATE reply_content_cooldowns SET action_started=1 WHERE id=? AND version=? AND status='running' AND action_started=0 AND uncertain=0 AND lease_until>?`, claim.ID, claim.Version, now)
+	result, err := executor.ExecContext(ctx, `UPDATE reply_content_cooldowns SET action_started=1 WHERE id=? AND version=? AND status='running' AND action_started=0 AND uncertain=0 AND lease_until>?`, claim.ID, claim.Version, now)
 	if err != nil {
 		return err
 	}

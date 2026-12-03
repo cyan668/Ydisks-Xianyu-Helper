@@ -197,7 +197,7 @@ func allTestTargets(t *testing.T) []testTarget {
 	targets := []testTarget{sqliteTarget(t)}
 	if // u 用于本次流程后续判断的u
 	u := os.Getenv("TEST_MYSQL_URL"); u != "" {
-		targets = append(targets, mysqlTarget(t, u))
+		targets = append(targets, mysqlTarget(t, u, false))
 	}
 	if // u 用于本次流程后续判断的u
 	u := os.Getenv("TEST_POSTGRES_URL"); u != "" {
@@ -220,19 +220,18 @@ func sqliteTarget(t *testing.T) testTarget {
 }
 
 // mysqlTarget 在 MySQL 服务器上创建一次性数据库，跑迁移后返回 store。
-// 测试结束 DROP 该库，保证隔离。
-// mysqlTarget 封装mysqlTarget业务协调。
-func mysqlTarget(t *testing.T, url string) testTarget {
+// url 提供测试连接参数；latin1Default 只改变临时数据库的默认字符集。测试结束后删除该库。
+func mysqlTarget(t *testing.T, url string, latin1Default bool) testTarget {
 	t.Helper()
 	// baseDSN、query 保存 MySQL 连接 authority 与查询参数，供临时库连接复用。
 	baseDSN, query := externalTargetURLParts(t, "TEST_MYSQL_URL", url)
 
-	// admin、err 用于本次流程后续判断的admin、err
+	// adminDSN 保留驱动选项，通过无库名连接创建和删除隔离测试库。
 	adminDSN := baseDSN + "/"
 	if query != "" {
 		adminDSN += "?" + query
 	}
-	// admin、err 保存管理员连接及打开错误；连接只用于创建和销毁临时数据库。
+	// admin、err 保存管理员连接及其打开错误；该连接只负责创建和销毁临时数据库。
 	admin, err := sql.Open("mysql", adminDSN)
 	if err != nil {
 		t.Fatalf("open mysql admin: %v", err)
@@ -243,11 +242,15 @@ func mysqlTarget(t *testing.T, url string) testTarget {
 	_, err := admin.Exec("DROP DATABASE IF EXISTS " + dbName); err != nil {
 		t.Fatalf("drop stale mysql db: %v", err)
 	}
-	if // err 用于本次流程后续判断的err
-	_, err := admin.Exec("CREATE DATABASE " + dbName); err != nil {
+	// charset 为外键回归显式设置测试库默认值，普通夹具沿用服务器配置。
+	charset := ""
+	if latin1Default {
+		charset = " CHARACTER SET latin1 COLLATE latin1_swedish_ci"
+	}
+	if _, err := admin.Exec("CREATE DATABASE " + dbName + charset); err != nil { // err 是测试库建库错误。
 		t.Fatalf("create mysql db: %v", err)
 	}
-	// db、err 保存临时 MySQL 数据库连接及打开错误；query 保留 SSL、时区等测试配置。
+	// db、err 保存已由 Open 完成迁移的测试连接及打开错误，沿用原有驱动选项。
 	db, _, err := Open(context.Background(), externalTargetDSN("mysql", baseDSN, dbName, query))
 	if err != nil {
 		_, _ = admin.Exec("DROP DATABASE " + dbName)
@@ -260,6 +263,38 @@ func mysqlTarget(t *testing.T, url string) testTarget {
 		admin.Close()
 	}
 	return testTarget{name: "mysql", dialect: DialectMySQL, store: NewStore(db, DialectMySQL), cleanup: cleanup}
+}
+
+// TestMultiDB_MySQLCustomForeignKeysUseExplicitCharset 验证定制外键列在 Latin-1 默认库中仍使用 utf8mb4。
+func TestMultiDB_MySQLCustomForeignKeysUseExplicitCharset(t *testing.T) {
+	t.Setenv("XIANYU_DATA_KEY", "multi-db-explicit-charset-test-key")
+	// original 保存当前 CI MySQL URL 的协议、密码和非默认时区；数据只构造到隔离临时库。
+	original := os.Getenv("TEST_MYSQL_URL")
+	if original == "" {
+		t.Skip("本项由配置了 MySQL 的外部数据库矩阵执行")
+	}
+	// target 是显式设为 Latin-1 默认字符集的一次性 MySQL 数据库，建库时执行实际迁移。
+	target := mysqlTarget(t, original, true)
+	defer target.cleanup()
+	// schemaCharset 先证明隔离库的默认值确实为 Latin-1，避免测试意外依赖 MySQL 服务配置。
+	var schemaCharset string
+	// charsetErr 保存确认隔离数据库默认字符集为 Latin-1 时产生的查询错误。
+	if charsetErr := target.store.DB.QueryRowContext(context.Background(), `SELECT DEFAULT_CHARACTER_SET_NAME FROM information_schema.schemata WHERE schema_name=DATABASE()`).Scan(&schemaCharset); charsetErr != nil || schemaCharset != "latin1" {
+		t.Fatalf("隔离数据库默认字符集=%s err=%v, want latin1", schemaCharset, charsetErr)
+	}
+	// queryColumn 查询已建成的外键子列，覆盖直接引用账号以及通过会话复合键引用账号的表。
+	const queryColumn = `SELECT character_set_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=? AND column_name='cookie_id'`
+	for _, table := range []string{"buyer_block_closes", "chat_reply_protection", "chat_manual_reply_events"} { // table 是具有 cookie 外键列的定制表名。
+		// charset 是当前子列的实际字符集，必须与引用的父表一致。
+		var charset string
+		// err 保存读取单条外键列方言元数据的结果。
+		if err := target.store.DB.QueryRowContext(context.Background(), queryColumn, table).Scan(&charset); err != nil {
+			t.Fatalf("%s.cookie_id: %v", table, err)
+		}
+		if charset != "utf8mb4" {
+			t.Fatalf("%s.cookie_id charset=%s, want utf8mb4", table, charset)
+		}
+	}
 }
 
 // postgresTarget 在 Postgres 服务器上创建一次性数据库。
@@ -476,6 +511,21 @@ func TestMultiDB_CookiesUpsertBool(t *testing.T) {
 			// bargainEnabled、bargainErr 保存显式开启后的独立开关读取结果。
 			if bargainEnabled, bargainErr := s.Cookies.GetAutoBargain(ctx, cid); bargainErr != nil || !bargainEnabled {
 				t.Fatalf("enabled auto_bargain=%v err=%v want true", bargainEnabled, bargainErr)
+			}
+			// relistEnabled、relistErr 验证三方言“售出后自动上架”开关默认关闭，且开启自动免拼不会影响它。
+			relistEnabled, relistErr := s.Cookies.GetAutoRelist(ctx, cid)
+			if relistErr != nil || relistEnabled {
+				t.Fatalf("default auto_relist=%v err=%v want false", relistEnabled, relistErr)
+			}
+			// autoRelistUpdate 是显式开启自动上架的设置值。
+			autoRelistUpdate := true
+			// updateErr 保存当前方言写入独立自动上架开关的错误。
+			if _, updateErr := s.Cookies.UpdateSettings(ctx, cid, AccountSettingsUpdate{UserID: user.ID, AutoRelist: &autoRelistUpdate}); updateErr != nil {
+				t.Fatalf("enable auto_relist: %v", updateErr)
+			}
+			// relistEnabled、relistErr 保存显式开启后的独立开关读取结果。
+			if relistEnabled, relistErr := s.Cookies.GetAutoRelist(ctx, cid); relistErr != nil || !relistEnabled {
+				t.Fatalf("enabled auto_relist=%v err=%v want true", relistEnabled, relistErr)
 			}
 			// proofSetting、proofErr 验证三方言确认发货凭证默认携带卡密/模板全文。
 			if proofSetting, proofErr := s.Cookies.GetConsignProofSetting(ctx, cid); proofErr != nil || proofSetting.Mode != ConsignProofModeDelivery {

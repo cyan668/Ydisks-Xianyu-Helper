@@ -340,19 +340,14 @@ func (s *ItemFallbacks) ListPendingForUser(ctx context.Context, userID int64, co
 		var record ItemFallbackRecordSummary
 		// templateChanged 是当前规则正文与触发快照比较结果的数据库布尔整数。
 		var templateChanged int
-		// recordStatus 暂存状态列，供以下模板差异分支共同使用。
-		var recordStatus string
 		// err 表示待核对摘要行读取失败。
-		if err := rows.Scan(&record.ID, &record.CookieID, &record.ChatID, &record.ItemID, &recordStatus, &record.SegmentsSent, &record.SegmentCount, &templateChanged); err != nil {
+		if err := rows.Scan(&record.ID, &record.CookieID, &record.ChatID, &record.ItemID, &record.Status, &record.SegmentsSent, &record.SegmentCount, &templateChanged); err != nil {
 			return nil, err
 		}
-		if recordStatus == "sending" || templateChanged != 0 && record.SegmentsSent > 0 {
-			// 已送达的旧版本前缀不能安全续发，界面展示为必须核对的未知状态。
+		record.TemplateChanged = templateChanged != 0
+		if record.Status == "sending" || record.TemplateChanged && record.SegmentsSent > 0 {
+			// 过期发送和改版后的已发前缀都需人工核对，模板是否改动由数据库独立比较。
 			record.Status = "uncertain"
-			record.TemplateChanged = true
-		} else {
-			record.Status = recordStatus
-			record.TemplateChanged = templateChanged != 0
 		}
 		records = append(records, record)
 	}
