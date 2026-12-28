@@ -45,6 +45,10 @@ func NewChatSendingApplication(domainService *domainchat.Service, store *db.Stor
 		downloadAutomationImage,
 		NewChatIdentityResolver(store, clientProvider, manager),
 	)
+	// libraryImages 是图片库读取来源；构造失败（上传根目录为空）时保持图片库回复不可用，不影响其他发送能力。
+	if libraryImages, libraryErr := NewLibraryImageSource(store); libraryErr == nil {
+		service = chatapp.WithLibraryImages(service, libraryImages.ReadLibraryImage)
+	}
 	return chatapp.WithPlatformReadReporter(chatapp.WithChatItemCatalog(service, NewChatItemCatalog(store, clientProvider, manager)), readReporter)
 }
 
@@ -172,7 +176,7 @@ func (s chatSender) SendText(ctx context.Context, chatID, toUserID, text, messag
 	if s.sender == nil {
 		return chatapp.ErrUnavailable
 	}
-	return classifyChatPlatformError(s.sender.SendText(engine.WithOutgoingMessageKey(ctx, messageKey), chatID, toUserID, text))
+	return classifyChatPlatformError(s.sender.SendText(chatOutgoingContext(ctx, messageKey), chatID, toUserID, text))
 }
 
 // SendImage 发送图片并将应用层幂等键传递给运行时接口。
@@ -180,7 +184,7 @@ func (s chatSender) SendImage(ctx context.Context, chatID, toUserID, imageURL st
 	if s.sender == nil {
 		return chatapp.ErrUnavailable
 	}
-	return classifyChatPlatformError(s.sender.SendImage(engine.WithOutgoingMessageKey(ctx, messageKey), chatID, toUserID, imageURL, cardID, width, height))
+	return classifyChatPlatformError(s.sender.SendImage(chatOutgoingContext(ctx, messageKey), chatID, toUserID, imageURL, cardID, width, height))
 }
 
 // SendItemCard 将应用层商品快照交给账号运行时的可选卡片发送能力。
@@ -195,7 +199,7 @@ func (s chatSender) SendItemCard(ctx context.Context, chatID, toUserID string, i
 	if !ok {
 		return chatapp.ErrUnavailable
 	}
-	return classifyChatPlatformError(itemSender.SendItemCard(engine.WithOutgoingMessageKey(ctx, messageKey), chatID, toUserID, item.ItemID, item.Title, item.ImageURL, item.Price))
+	return classifyChatPlatformError(itemSender.SendItemCard(chatOutgoingContext(ctx, messageKey), chatID, toUserID, item.ItemID, item.Title, item.ImageURL, item.Price))
 }
 
 // chatReplyDelivery 将引擎生成的完整回复转交给聊天应用服务，不自行上传图片或拼装协议尺寸。
@@ -215,9 +219,15 @@ func (d chatReplyDelivery) SendReply(ctx context.Context, message engine.ReplyMe
 		return engine.ReplySendResult{}, chatapp.ErrUnavailable
 	}
 	// sent、sendErr 保存聊天应用统一发送结果及错误。
-	sent, sendErr := d.service.SendReply(ctx, chatapp.ReplyInput{
+	// sendCtx 保留自动来源；生成式消息必须在 ai 和 all 两种暂停范围内重新核验。
+	sendCtx := chatapp.WithAutomaticReplyAt(ctx, message.ObservedAt)
+	if message.Generative {
+		sendCtx = chatapp.WithGenerativeReplyAt(ctx, message.ObservedAt)
+	}
+	// sent、sendErr 是同一发送入口的实际分段确认及副作用错误。
+	sent, sendErr := d.service.SendReply(engine.WithAutomaticReply(sendCtx), chatapp.ReplyInput{
 		Session: chatapp.Session{AccountID: message.AccountID, ChatID: message.ChatID, PeerUserID: message.ToUserID},
-		Text:    message.Text, ImageURL: message.ImageURL,
+		Text:    message.Text, ImageURL: message.ImageURL, LibraryImageID: message.LibraryImageID,
 	})
 	// result 保存引擎只关心的分段确认和未知结果标记，不泄露应用层消息模型。
 	result := engine.ReplySendResult{}
@@ -226,6 +236,9 @@ func (d chatReplyDelivery) SendReply(ctx context.Context, message engine.ReplyMe
 		result.TextSent = sent.TextSent
 	}
 	result.Uncertain = errors.Is(sendErr, chatapp.ErrSendUncertain) || errors.Is(sendErr, chatapp.ErrStatusSave)
+	if errors.Is(sendErr, chatapp.ErrReplyPaused) {
+		return result, engine.ErrReplyTakeover
+	}
 	return result, sendErr
 }
 
@@ -273,6 +286,8 @@ func NewChatItemCatalog(store *db.Store, clientProvider func() mtop.Client, mana
 
 // ListChatItems 在适配器内使用凭证调用 MTOP，并只返回非敏感商品字段。
 func (catalog chatItemCatalog) ListChatItems(ctx context.Context, accountID, chatID, role, query string, page int) (chatapp.ChatItemPage, error) {
+	// 声明出站账号作用域，使该请求按账号绑定的代理出站。
+	ctx = mtop.WithAccountScope(ctx, accountID)
 	if catalog.credentials.store == nil || catalog.credentials.store.Cookies == nil {
 		return chatapp.ChatItemPage{}, chatapp.ErrUnavailable
 	}
@@ -445,6 +460,8 @@ func NewChatImageUploader(store *db.Store, clientProvider func() mtop.Client, ma
 
 // UploadChatImage 在适配器内部读取和刷新凭证，只向应用层返回图片地址。
 func (u chatImageUploader) UploadChatImage(ctx context.Context, accountID, filename, contentType string, data []byte) (chatapp.ImageUpload, error) {
+	// 声明出站账号作用域，使该请求按账号绑定的代理出站。
+	ctx = mtop.WithAccountScope(ctx, accountID)
 	if u.clientProvider == nil || u.credentials.store == nil || u.credentials.store.Cookies == nil {
 		return chatapp.ImageUpload{}, chatapp.ErrUnavailable
 	}

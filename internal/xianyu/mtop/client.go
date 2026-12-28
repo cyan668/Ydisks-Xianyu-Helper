@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -41,6 +42,9 @@ const UserPageNavAPI = "https://h5api.m.goofish.com/h5/mtop.idle.web.user.page.n
 // ItemListAPI 是卖家商品列表端点。
 const ItemListAPI = "https://h5api.m.goofish.com/h5/mtop.idle.web.xyh.item.list/1.0/"
 
+// DownShelfItemAPI 是闲鱼 PC 卖家态商品下架端点；只执行下架，不删除平台商品。
+const DownShelfItemAPI = "https://h5api.m.goofish.com/h5/mtop.taobao.idle.item.downshelf/2.0/"
+
 // ChatItemSearchAPI 是个人会话中查询对方或当前账号在售商品的端点。
 const ChatItemSearchAPI = "https://h5api.m.goofish.com/h5/mtop.taobao.idlemessage.pc.tool.item.search/1.0/"
 
@@ -67,6 +71,12 @@ type Client interface {
 	RefreshTokenWithDeviceIDContext(ctx context.Context, cookiesStr, deviceID string) (*RefreshResult, error)
 }
 
+// ItemLifecycleClient 是商品上/下架等生命周期写操作的可选扩展接口，避免扩大所有 MTOP 客户端替身的基础契约。
+type ItemLifecycleClient interface {
+	// DownShelfItem 将当前账号名下的指定商品下架，不执行平台删除。
+	DownShelfItem(context.Context, string, string) (*AccountTaskResult, error)
+}
+
 // ClientImpl 是 Client 接口的 HTTP 实现。零值可用；HTTP 超时默认 30s。
 // 仍导出 HTTPClient/TokenURL 等字段以便调用方覆盖（如测试注入 RoundTripper）。
 // ClientImpl 用于本次流程后续判断的ClientImpl
@@ -84,13 +94,22 @@ type ClientImpl struct {
 	// FreeShippingURL 覆盖砍价订单免拼发货端点，仅供本地 HTTP 回归测试注入替身；空值使用官方端点。
 	FreeShippingURL string
 	// AdjustPriceURL 覆盖订单改价端点，仅供测试注入本地 HTTP 服务。
-	AdjustPriceURL      string
-	OrderDetailURL      string
-	SoldOrdersURL       string
-	LoginUserURL        string
-	RateCreateURL       string
-	RateListURL         string
-	PolishItemURL       string
+	AdjustPriceURL string
+	OrderDetailURL string
+	// SoldOrdersURL 与 SoldOrdersStandardURL 分别覆盖商家工作台与个人号通用已售订单端点，仅供测试注入。
+	SoldOrdersURL, SoldOrdersStandardURL string
+	LoginUserURL                         string
+	RateCreateURL                        string
+	RateListURL                          string
+	PolishItemURL                        string
+	// RequireFlowerURL 允许测试将求小红花请求指向本地 HTTP 服务；生产空值使用闲鱼官方端点。
+	RequireFlowerURL string
+	// DownShelfItemURL 允许测试将商品下架请求指向本地 HTTP 服务；生产空值使用闲鱼 PC 下架端点。
+	DownShelfItemURL string
+	// ItemEditDetailURL 允许测试将商品编辑详情读取指向本地 HTTP 服务；生产空值使用闲鱼 PC editDetail 端点。
+	ItemEditDetailURL string
+	// ItemEditURL 允许测试将商品编辑提交指向本地 HTTP 服务；生产空值使用闲鱼 PC edit 端点。
+	ItemEditURL         string
 	PolishItemBackupURL string
 	ChatUserQueryURL    string
 	// ChatItemSearchURL 允许测试将聊天商品查询指向本地 HTTP 服务；生产空值使用官方端点。
@@ -122,9 +141,9 @@ func (c *ClientImpl) httpClientWithTimeout(defaultTimeout time.Duration) *http.C
 	// transport 用于本次流程后续判断的transport
 	transport := hc.Transport
 	if transport == nil {
-		transport = http.DefaultTransport
+		transport = baseTransportFor(c.HTTPClient)
 	}
-	clone.Transport = c.pacedTransport(loggingTransport{base: transport, logger: c.Logger}, roundTripTimeout)
+	clone.Transport = c.pacedTransport(loggingTransport{base: scopeGuardTransport{base: transport}, logger: c.Logger}, roundTripTimeout)
 	return &clone
 }
 
@@ -395,13 +414,28 @@ func (c *ClientImpl) mtopResponseFailureWithCause(api string, status int, ret []
 	return failure
 }
 
-// isMTopBusinessRet 判断 ret 是否用 FAIL_BIZ 前缀明确声明平台普通业务结果。
+// mtopDefiniteRejectionCodes 是不带 FAIL_BIZ 前缀、但同样表示平台已明确拒绝且未执行请求的返回码（大写形式）。
+// HIT_SENSITIVE_WORD 是请求内容（如确认发货的 tradeText、商品文案）命中平台敏感词审核，请求被原样拒绝，订单或商品状态不变（#113）。
+// ORDER_ALREADY_DELIVERY 是确认发货时平台回答“订单已发货”，本次请求没有再次执行发货；调用方据此按幂等成功收口，
+// 若归为系统错误会被当作“结果未知”转人工核对，使幂等分支永远不可达。
+// 只能加入经平台确认不会产生副作用的拒绝码；网关、限流、风控和未知系统错误不得加入。
+var mtopDefiniteRejectionCodes = []string{"HIT_SENSITIVE_WORD", "ORDER_ALREADY_DELIVERY"}
+
+// isMTopBusinessRet 判断 ret 是否明确声明平台普通业务结果：FAIL_BIZ 前缀，或 mtopDefiniteRejectionCodes 中的确定拒绝码。
 // 只有明确业务码可以进入终态业务语义；网关和未知 FAIL_SYS 错误仍保持 HTTP 或系统错误分类。
 func isMTopBusinessRet(ret []string) bool {
 	// value 表示当前待判断的 MTOP 返回标记。
 	for _, value := range ret {
-		if strings.Contains(strings.ToUpper(value), "FAIL_BIZ_") {
+		// upper 是大小写归一后的返回标记，平台大小写不稳定时仍能识别。
+		upper := strings.ToUpper(value)
+		if strings.Contains(upper, "FAIL_BIZ_") {
 			return true
+		}
+		// code 表示当前比较的确定拒绝码；返回标记形如 "CODE::说明"，按前缀匹配避免误伤说明文字中的子串。
+		for _, code := range mtopDefiniteRejectionCodes {
+			if strings.HasPrefix(upper, code+"::") || upper == code {
+				return true
+			}
 		}
 	}
 	return false
@@ -618,7 +652,7 @@ func mtopString(v any) string {
 	case string:
 		return x
 	case float64:
-		return strconv.FormatInt(int64(x), 10)
+		return mtopFloatString(x)
 	case int:
 		return strconv.Itoa(x)
 	case json.Number:
@@ -626,6 +660,18 @@ func mtopString(v any) string {
 	default:
 		return ""
 	}
+}
+
+// mtopFloatString 把 JSON 数字（float64）转成十进制文本：整数保持原有的整数文本，带小数的值（如金额 92.5）保留小数，
+// 不再截断为整数；NaN 与无穷大不是合法平台数值，返回空串。
+func mtopFloatString(value float64) string {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return ""
+	}
+	if value == math.Trunc(value) && math.Abs(value) < 9e18 {
+		return strconv.FormatInt(int64(value), 10)
+	}
+	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
 // mtopInt 封装mtopInt业务协调。

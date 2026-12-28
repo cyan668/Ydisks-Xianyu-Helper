@@ -71,6 +71,14 @@ func (d *AutomationDependencies) NewItemGreetingRepository() *ItemGreetingReposi
 	return NewItemGreetingRepository(d.store)
 }
 
+// NewMessageFilterRepository 创建聊天回复链与 HTTP 共用的用户隔离过滤仓储。
+func (d *AutomationDependencies) NewMessageFilterRepository() *KeywordRepository {
+	if d == nil {
+		return nil
+	}
+	return NewKeywordRepository(d.store)
+}
+
 // NewBuyerBlockRepository 构造用户隔离的交易黑名单仓储，缺少工厂时返回 nil。
 func (d *AutomationDependencies) NewBuyerBlockRepository() *BuyerBlockRepository {
 	if d == nil {
@@ -82,6 +90,22 @@ func (d *AutomationDependencies) NewBuyerBlockRepository() *BuyerBlockRepository
 // NewBuyerBlockPlatform 构造逐会话平台能力，client 必须由既有组合根提供的受节流 MTOP 客户端。
 func (d *AutomationDependencies) NewBuyerBlockPlatform(client mtop.Client, update func(context.Context, string, string)) *BuyerBlockPlatform {
 	return &BuyerBlockPlatform{runtime: NewOrderRuntime(d.store, OrderRuntimeHooks{Client: func() mtop.Client { return client }, UpdateRunningCookie: update}, nil, nil)}
+}
+
+// NewAgentReplyRepository 创建账号 Agent 回复配置适配器。
+func (d *AutomationDependencies) NewAgentReplyRepository() *AgentReplyRepository {
+	if d == nil {
+		return nil
+	}
+	return NewAgentReplyRepository(d.store)
+}
+
+// NewItemGroupRepository 创建商品分组（每组独立 Agent 配置）适配器。
+func (d *AutomationDependencies) NewItemGroupRepository() *ItemGroupRepository {
+	if d == nil {
+		return nil
+	}
+	return NewItemGroupRepository(d.store)
 }
 
 // NewKeywordRepository 创建关键词和指定商品回复适配器。

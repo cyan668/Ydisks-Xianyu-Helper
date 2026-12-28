@@ -170,9 +170,14 @@ type templatePreviewOwnershipFake struct {
 	usableTemplate int64
 }
 
-// DeliveryTemplateUsable 只承认预置的模板。
-func (fake templatePreviewOwnershipFake) DeliveryTemplateUsable(_ context.Context, _ int64, templateID int64) (bool, error) {
-	return templateID == fake.usableTemplate, fake.err
+// DeliveryTemplateRequirements 只承认预置的模板，并声明模板引用卡密变量 k。
+func (fake templatePreviewOwnershipFake) DeliveryTemplateRequirements(_ context.Context, _ int64, templateID int64) (BatchTemplateRequirements, error) {
+	return BatchTemplateRequirements{Usable: templateID == fake.usableTemplate, CardKeys: []string{"k"}}, fake.err
+}
+
+// TemplateCardBindable 只承认替身中归属当前用户的卡密组可被模板绑定。
+func (fake templatePreviewOwnershipFake) TemplateCardBindable(_ context.Context, _ int64, cardID int64) (bool, error) {
+	return cardID == fake.cardOwned, fake.err
 }
 
 // previewRowForSpecs 构造带多规格快照和按 SKU 覆盖发货动作的合法预检行。
@@ -282,7 +287,7 @@ func TestBatchLocalPublishCreatesSKUBoundAndTemplateRules(t *testing.T) {
 	// ruleRepository 记录自动化规则写入。
 	ruleRepository := &batchPublishRuleRepositoryFake{}
 	// service 保存 NewBatchLocalPublishService 的返回结果，err 保存其失败原因。
-	service, err := NewBatchLocalPublishService(completionRepository, itemRepository, ruleRepository)
+	service, err := NewBatchLocalPublishService(completionRepository, itemRepository, ruleRepository, &batchItemGroupAssignerFake{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,8 +341,8 @@ func TestNormalizePostageModeAcceptsAllPublishModes(t *testing.T) {
 	// input、want 是当前输入与期望模式。
 	for input, want := range cases {
 		// got 是实际归一化结果。
-		if got := normalizePostageMode(input); got != want {
-			t.Fatalf("normalizePostageMode(%q)=%q want %q", input, got, want)
+		if got := NormalizePostageMode(input); got != want {
+			t.Fatalf("NormalizePostageMode(%q)=%q want %q", input, got, want)
 		}
 	}
 	// service 是用于校验邮费模式的预检服务。
@@ -354,6 +359,39 @@ func TestNormalizePostageModeAcceptsAllPublishModes(t *testing.T) {
 		rows, rowsErr := service.PreviewRows(context.Background(), BatchPreviewInput{UserID: 1, DefaultCookieID: "acc"}, []BatchPreviewRow{row})
 		if rowsErr != nil || len(rows[0].Errors) != 0 {
 			t.Fatalf("%s 应通过校验: err=%v errors=%v", mode, rowsErr, rows[0].Errors)
+		}
+	}
+}
+
+// TestPreviewRowsRejectsPartialCategory 验证结构化行的类目只填一部分时逐行报错，全空与完整类目均通过。
+func TestPreviewRowsRejectsPartialCategory(t *testing.T) {
+	// service 使用只含账号归属的替身，类目规则不依赖卡券与模板。
+	service, err := NewBatchPreviewService(batchPreviewOwnershipFake{cookieOwned: "acc"}, batchPreviewImageFake{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// build 生成携带指定类目的合法单规格行。
+	build := func(category BatchPreviewCategory) BatchPreviewRow {
+		// row 保存基础合法行。
+		row := previewRowForSpecs()
+		row.Specs, row.Automation = nil, BatchPreviewAutomation{}
+		row.Category = category
+		return row
+	}
+	// rows 依次为：全空、完整、缺频道类目、只有淘宝类目。
+	rows := []BatchPreviewRow{build(BatchPreviewCategory{}), build(BatchPreviewCategory{CatID: "1", CatName: "电子资料", ChannelCatID: "2"}),
+		build(BatchPreviewCategory{CatID: "1", CatName: "电子资料"}), build(BatchPreviewCategory{TBCatID: "9"})}
+	// result、previewErr 保存校验结果。
+	result, previewErr := service.PreviewRows(context.Background(), BatchPreviewInput{UserID: 1, DefaultCookieID: "acc"}, rows)
+	if previewErr != nil {
+		t.Fatal(previewErr)
+	}
+	// index 是行下标；wantBad 表示该行应因类目不完整报错。
+	for index, wantBad := range []bool{false, false, true, true} {
+		// found 表示该行是否含类目不完整提示。
+		found := strings.Contains(strings.Join(result[index].Errors, "|"), "指定行类目时必须同时填写")
+		if found != wantBad {
+			t.Fatalf("row %d 类目错误=%v 期望=%v errors=%v", index, found, wantBad, result[index].Errors)
 		}
 	}
 }

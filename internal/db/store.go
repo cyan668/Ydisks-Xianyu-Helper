@@ -11,11 +11,15 @@ import (
 
 // Store 聚合各 repository，供上层（HTTP server、account supervisor 等）统一持有。
 type Store struct {
-	DB                *sql.DB
-	Dialect           Dialect
-	Users             *Users
-	Sessions          *Sessions
-	Cookies           *Cookies
+	DB       *sql.DB
+	Dialect  Dialect
+	Users    *Users
+	Sessions *Sessions
+	// APIAccessTokens 保存外部 API 访问令牌摘要，不保存明文令牌。
+	APIAccessTokens *APIAccessTokens
+	Cookies         *Cookies
+	// AccountProxies 保存账号级 IP 代理及账号绑定；代理密码加密落库。
+	AccountProxies    *AccountProxies
 	Items             *Items
 	Cards             *Cards
 	Automation        *AutomationRules
@@ -30,6 +34,10 @@ type Store struct {
 	ItemReps         *ItemReplies
 	// ItemGreetings 保存商品首次回复规则与按会话去重的投递记录。
 	ItemGreetings *ItemGreetings
+	// ItemFallbacks 保存商品兜底回复配置与按账号、会话、商品隔离的投递进度。
+	ItemFallbacks *ItemFallbacks
+	// MessageFilters 保存按账号隔离的回复与浏览器通知过滤规则。
+	MessageFilters *MessageFilters
 	// BuyerBlocks 保存交易黑名单及每单唯一的关单占用。
 	BuyerBlocks *BuyerBlocks
 	// LibraryImages 保存本地资源库图片的元数据；图片字节位于上传根目录。
@@ -37,6 +45,12 @@ type Store struct {
 	// ProductTemplates 保存可批量铺货的商品模板。
 	ProductTemplates *ProductTemplates
 	AIReply          *AIReply
+	// AgentReply 保存账号外部 Agent 回复配置，访问令牌加密落库。
+	AgentReply *AgentReply
+	// ItemGroups 保存商品分组及其专属 Agent 配置，命中分组的商品优先使用分组配置，访问令牌加密落库。
+	ItemGroups *ItemGroups
+	// AgentRemoteSessions 保存外部 Agent 平台（Dify）的会话标识映射。
+	AgentRemoteSessions *AgentRemoteSessions
 	// ItemAISettings 保存商品级 AI 启停覆盖与专属资料。
 	ItemAISettings *ItemAISettings
 	Notifications  *Notifications
@@ -45,9 +59,11 @@ type Store struct {
 	WSMessages     *WSMessageStore
 	PublishBatches *ItemPublishBatches
 	Tokens         *AccountTokens
-	Renewal        *RenewalStore
-	LoginLogs      *AccountLoginLogs
-	RiskLogs       *RiskControlLogs
+	// TokenRisks 保存消息 Token 风控阻断状态，跨进程重启保持有效，不含凭证内容。
+	TokenRisks *AccountTokenRisks
+	Renewal    *RenewalStore
+	LoginLogs  *AccountLoginLogs
+	RiskLogs   *RiskControlLogs
 	// SecurityAudit 保存敏感配置访问审计记录。
 	SecurityAudit *SecurityAuditLogs
 	Chats         *ChatStore
@@ -85,43 +101,51 @@ func NewStore(db *sql.DB, dialect Dialect) *Store {
 	// items、orders 保存 Store 内共享的商品和订单仓储；Unit of Work 必须复用它们以保持方言与连接池一致。
 	items, orders := &Items{DB: db, Dialect: dialect}, &Orders{DB: db, Dialect: dialect}
 	return &Store{
-		DB:                db,
-		Dialect:           dialect,
-		Users:             &Users{DB: db},
-		Sessions:          &Sessions{DB: db, Dialect: dialect},
-		Cookies:           &Cookies{DB: db, Dialect: dialect, codec: codec},
-		Items:             items,
-		Cards:             &Cards{DB: db, Dialect: dialect, codec: codec},
-		Automation:        &AutomationRules{DB: db, Dialect: dialect, codec: codec},
-		DeliveryTemplates: &DeliveryTemplateStore{DB: db, Dialect: dialect},
-		Orders:            orders,
-		OrderWrites:       newOrderWriteUnitOfWork(db, orders, items),
-		Reconciliations:   &OrderReconciliations{DB: db, Dialect: dialect},
-		OrderRefreshJobs:  &OrderRefreshJobs{DB: db},
-		Keywords:          &Keywords{DB: db, Dialect: dialect},
-		DefaultReps:       &DefaultReplies{DB: db, Dialect: dialect},
-		ItemReps:          &ItemReplies{DB: db, Dialect: dialect},
-		ItemGreetings:     &ItemGreetings{DB: db, Dialect: dialect},
-		BuyerBlocks:       &BuyerBlocks{DB: db, Dialect: dialect},
-		LibraryImages:     &LibraryImages{DB: db, Dialect: dialect},
-		ProductTemplates:  &ProductTemplates{DB: db, Dialect: dialect},
-		AIReply:           &AIReply{DB: db, Dialect: dialect, codec: codec},
-		ItemAISettings:    &ItemAISettings{DB: db, Dialect: dialect},
-		Notifications:     &Notifications{DB: db, Dialect: dialect, codec: codec},
-		Settings:          &SystemSettings{DB: db, Dialect: dialect, codec: codec},
-		UserSettings:      &UserSettings{DB: db, Dialect: dialect},
-		WSMessages:        &WSMessageStore{DB: db},
-		PublishBatches:    &ItemPublishBatches{DB: db},
-		Tokens:            &AccountTokens{DB: db, Dialect: dialect, codec: codec},
-		Renewal:           &RenewalStore{DB: db, Dialect: dialect},
-		LoginLogs:         &AccountLoginLogs{DB: db},
-		RiskLogs:          &RiskControlLogs{DB: db, Dialect: dialect},
-		SecurityAudit:     &SecurityAuditLogs{DB: db},
-		Chats:             &ChatStore{DB: db, Dialect: dialect},
-		AccountTasks:      &AccountTaskStore{DB: db, Dialect: dialect},
-		Admin:             &AdminQueries{DB: db},
-		Analytics:         &AnalyticsQueries{DB: db},
-		credentialLocks:   make(map[string]*credentialLockEntry),
+		DB:                  db,
+		Dialect:             dialect,
+		Users:               &Users{DB: db},
+		Sessions:            &Sessions{DB: db, Dialect: dialect},
+		APIAccessTokens:     &APIAccessTokens{DB: db, Dialect: dialect},
+		Cookies:             &Cookies{DB: db, Dialect: dialect, codec: codec},
+		AccountProxies:      &AccountProxies{DB: db, Dialect: dialect, codec: codec},
+		Items:               items,
+		Cards:               &Cards{DB: db, Dialect: dialect, codec: codec},
+		Automation:          &AutomationRules{DB: db, Dialect: dialect, codec: codec},
+		DeliveryTemplates:   &DeliveryTemplateStore{DB: db, Dialect: dialect},
+		Orders:              orders,
+		OrderWrites:         newOrderWriteUnitOfWork(db, orders, items),
+		Reconciliations:     &OrderReconciliations{DB: db, Dialect: dialect},
+		OrderRefreshJobs:    &OrderRefreshJobs{DB: db},
+		Keywords:            &Keywords{DB: db, Dialect: dialect},
+		DefaultReps:         &DefaultReplies{DB: db, Dialect: dialect},
+		ItemReps:            &ItemReplies{DB: db, Dialect: dialect},
+		ItemGreetings:       &ItemGreetings{DB: db, Dialect: dialect},
+		ItemFallbacks:       &ItemFallbacks{DB: db, Dialect: dialect, codec: codec},
+		MessageFilters:      &MessageFilters{DB: db, Dialect: dialect},
+		BuyerBlocks:         &BuyerBlocks{DB: db, Dialect: dialect},
+		LibraryImages:       &LibraryImages{DB: db, Dialect: dialect},
+		ProductTemplates:    &ProductTemplates{DB: db, Dialect: dialect},
+		AIReply:             &AIReply{DB: db, Dialect: dialect, codec: codec},
+		AgentReply:          &AgentReply{DB: db, Dialect: dialect, codec: codec},
+		ItemGroups:          &ItemGroups{DB: db, Dialect: dialect, codec: codec},
+		AgentRemoteSessions: &AgentRemoteSessions{DB: db, Dialect: dialect},
+		ItemAISettings:      &ItemAISettings{DB: db, Dialect: dialect},
+		Notifications:       &Notifications{DB: db, Dialect: dialect, codec: codec},
+		Settings:            &SystemSettings{DB: db, Dialect: dialect, codec: codec},
+		UserSettings:        &UserSettings{DB: db, Dialect: dialect},
+		WSMessages:          &WSMessageStore{DB: db},
+		PublishBatches:      &ItemPublishBatches{DB: db},
+		Tokens:              &AccountTokens{DB: db, Dialect: dialect, codec: codec},
+		TokenRisks:          &AccountTokenRisks{DB: db, Dialect: dialect},
+		Renewal:             &RenewalStore{DB: db, Dialect: dialect},
+		LoginLogs:           &AccountLoginLogs{DB: db},
+		RiskLogs:            &RiskControlLogs{DB: db, Dialect: dialect},
+		SecurityAudit:       &SecurityAuditLogs{DB: db},
+		Chats:               &ChatStore{DB: db, Dialect: dialect},
+		AccountTasks:        &AccountTaskStore{DB: db, Dialect: dialect},
+		Admin:               &AdminQueries{DB: db},
+		Analytics:           &AnalyticsQueries{DB: db},
+		credentialLocks:     make(map[string]*credentialLockEntry),
 	}
 }
 

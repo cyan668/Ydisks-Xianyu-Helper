@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +70,14 @@ type MessageSender interface {
 	SendText(ctx context.Context, chatID, toUserID, text string) error
 	SendImage(ctx context.Context, chatID, toUserID, imageURL string, cardID int64, width, height int) error
 	UpdateCookie(cookieStr string)
+}
+
+// LibraryImageSender 由支持发送图片库图片的发送器选择性实现。
+// 它与 SendImage 共用同一条“读取字节 → 上传 → 真实宽高 → 回显确认发送”的链路，只是图片来源是图片库。
+// 未实现该接口的发送器（例如旧测试替身）遇到图片库图片时按“确定未发送”处理。
+type LibraryImageSender interface {
+	// SendLibraryImage 读取发送账号所有者图片库中的图片并发送；读取或上传失败必须返回 ErrMessageNotSent。
+	SendLibraryImage(ctx context.Context, chatID, toUserID string, imageID, cardID int64) error
 }
 
 // automationReadySender 由能够报告实时连接状态的发送器选择性实现。
@@ -139,6 +148,8 @@ type centerDependencies struct {
 	cookieSrc func(context.Context, string) (string, error)
 	// apiFetcher 提供普通 API 卡发货请求能力。
 	apiFetcher APICardFetcher
+	// reviewCopyGenerator 是构造期固定的 AI 好评文案生成器，可能为空。
+	reviewCopyGenerator ReviewCopyGenerator
 }
 
 // New 构造使用默认协议实现的自动化中心。
@@ -174,12 +185,13 @@ func NewWithDependencies(store *db.Store, senders SenderProvider, logger *slog.L
 		store:   store,
 		senders: senders,
 		dependencies: centerDependencies{
-			mtop:              client,
-			accountTaskClient: accountTaskClient,
-			fetcher:           dependencies.OrderDetailFetcher,
-			notifier:          dependencies.Notifier,
-			cookieSrc:         dependencies.CookieSource,
-			apiFetcher:        dependencies.APICardFetcher,
+			mtop:                client,
+			accountTaskClient:   accountTaskClient,
+			fetcher:             dependencies.OrderDetailFetcher,
+			notifier:            dependencies.Notifier,
+			cookieSrc:           dependencies.CookieSource,
+			apiFetcher:          dependencies.APICardFetcher,
+			reviewCopyGenerator: dependencies.ReviewCopyGenerator,
 		},
 		logger: logger.With("subsys", "automation"),
 	}
@@ -230,6 +242,7 @@ func NewWithDependencies(store *db.Store, senders SenderProvider, logger *slog.L
 		audit:                    center.audit,
 		prepareTask:              center.prepareTask,
 		actionDelaySeconds:       center.actionDelaySeconds,
+		resolveReviewCopy:        center.resolveReviewCopy,
 		accountAutomationAllowed: center.accountAutomationAllowed,
 		accountSenderReady:       center.accountSenderReady,
 		deferTask:                center.deferTask,
@@ -300,6 +313,7 @@ func (c *Center) handleTask(ctx context.Context, task Task) (bool, error) {
 		return false, roleErr
 	}
 	if !sellerVerified {
+		logReviewGiftBlocked(ctx, c.logger, task, "seller_role", rejectReason)
 		if roleVerificationRetryable(rejectReason) {
 			if isDeferredReplay(task) {
 				// 未知角色延期任务再次没有本地证据时交给统一退避；达到上限后由调度器发送人工处理通知。
@@ -331,8 +345,10 @@ func (c *Center) handleTask(ctx context.Context, task Task) (bool, error) {
 		if errors.Is(err, db.ErrForbidden) {
 			// 同一平台交易卡片可能同时送到卖家和买家登录账号；订单已归属其他账号时，绝不能覆盖或执行该副本。
 			c.logger.Debug("跨账号重复订单事件，忽略", "account", task.AccountID, "trigger", task.TriggerType, "order_id", task.OrderID)
+			logReviewGiftBlocked(ctx, c.logger, task, "order_facts", "order_owned_by_other_account")
 			return false, nil
 		}
+		logReviewGiftBlocked(ctx, c.logger, task, "order_facts", "record_failed")
 		return false, err
 	}
 	if task.OrderID != "" {
@@ -340,6 +356,7 @@ func (c *Center) handleTask(ctx context.Context, task Task) (bool, error) {
 		order, orderErr := c.store.Orders.Get(ctx, task.OrderID); orderErr == nil && order != nil {
 			task = mergeOrderIntoTask(task, order)
 		} else if orderErr != nil && !errors.Is(orderErr, db.ErrNotFound) {
+			logReviewGiftBlocked(ctx, c.logger, task, "order_facts", "read_failed")
 			return false, fmt.Errorf("读取自动化事件订单事实: %w", orderErr)
 		}
 	}
@@ -354,6 +371,7 @@ func (c *Center) handleTask(ctx context.Context, task Task) (bool, error) {
 			return false, err
 		}
 		c.logger.Info("账号已暂停，自动化事件已持久化等待恢复", "account", task.AccountID, "trigger", task.TriggerType, "due_at", until)
+		logReviewGiftBlocked(ctx, c.logger, task, "account", "account_paused")
 		c.audit.queued(ctx, task, 0, 0, "账号已暂停，恢复后继续执行")
 		return true, nil
 	}
@@ -364,6 +382,7 @@ func (c *Center) handleTask(ctx context.Context, task Task) (bool, error) {
 	}
 	if !enabled {
 		c.logger.Info("账号已停用，记录事件事实但不执行自动化", "account", task.AccountID, "trigger", task.TriggerType)
+		logReviewGiftBlocked(ctx, c.logger, task, "account", "account_disabled")
 		c.audit.skipped(ctx, task, "账号已停用")
 		return false, nil
 	}
@@ -401,6 +420,7 @@ func (c *Center) handleTask(ctx context.Context, task Task) (bool, error) {
 	}
 	if len(rules) == 0 {
 		c.logger.Warn("未匹配商品规则或已确认的账号通用规则，未执行自动化", "trigger", task.TriggerType, "order_id", task.OrderID, "item_id", task.ItemID)
+		c.logReviewGiftNoRule(ctx, task)
 		c.audit.skipped(ctx, task, "未匹配到启用的商品规则或已确认的账号通用规则")
 		return false, nil
 	}
@@ -511,6 +531,11 @@ func (c *Center) executeRule(ctx context.Context, task Task, rule db.AutomationR
 	return c.runs.executeRule(ctx, task, rule)
 }
 
+// executeRuleOutcome 委托运行协调器执行规则，并报告是否真正开始执行（被跳过时为 false）。
+func (c *Center) executeRuleOutcome(ctx context.Context, task Task, rule db.AutomationRule) (bool, error) {
+	return c.runs.executeRuleOutcome(ctx, task, rule)
+}
+
 // executeRunActions 将动作执行委托给运行协调器，保持手动发货等调用方的兼容入口。
 func (c *Center) executeRunActions(ctx context.Context, task Task, ruleID int64, run *db.AutomationRun, actions []db.AutomationAction, skipDelays bool) (int, bool, error) {
 	return c.runs.executeRunActions(ctx, task, ruleID, run, actions, skipDelays)
@@ -535,6 +560,17 @@ func (c *Center) notifyRunNeedsReview(ctx context.Context, run db.AutomationRun,
 // delay_override 字段时自动使用卡密上的默认延时。
 // actionDelaySeconds 封装动作延迟秒数业务协调。
 func (c *Center) actionDelaySeconds(ctx context.Context, action db.AutomationAction) (int, error) {
+	// delay 是不含随机上浮的固定延迟秒数；err 是卡密组读取失败原因。
+	delay, err := c.baseActionDelaySeconds(ctx, action)
+	if err != nil {
+		return 0, err
+	}
+	// 文本类动作在固定延迟上叠加随机上浮，模拟人工节奏；延迟任务写入后恢复执行不会重新抽取。
+	return delay + actionJitterSeconds(action, rand.IntN), nil
+}
+
+// baseActionDelaySeconds 返回不含随机上浮的动作延迟秒数。
+func (c *Center) baseActionDelaySeconds(ctx context.Context, action db.AutomationAction) (int, error) {
 	if action.ActionType == ActionSendTemplate {
 		return action.DelaySeconds, nil
 	}
@@ -582,6 +618,12 @@ func (c *Center) prepareTask(ctx context.Context, task Task) (Task, error) {
 	if // existing、err 用于本次流程后续判断的existing、err
 	existing, err := c.store.Orders.Get(ctx, task.OrderID); err == nil && existing != nil {
 		task = mergeOrderIntoTask(task, existing)
+		if task.TriggerType == TriggerOrderPaid && taskAutomationRunID(task) == 0 && paidDeliveryBlockedReason(existing) != "" {
+			// 订单在本地已发货、完成、取消或退款时，新到的付款消息（平台重复推送或迟到）必然被付款门禁跳过，
+			// 订单详情不会被使用；此处直接返回，避免每条重复消息都向平台多发一次订单详情请求。
+			// 携带运行 ID 的续跑任务仍走完整准备流程，由运行协调器按进度取消或转人工。
+			return task, nil
+		}
 	}
 	// needsDetail 表示是否需要向平台补齐订单详情：只有付款发货且本地事实不齐全时才请求，
 	// 事实已齐全（WS 事件与本地订单合并后）则跳过，避免每次付款事件和每次续跑都多一次平台请求。
@@ -621,8 +663,9 @@ func (c *Center) prepareTask(ctx context.Context, task Task) (Task, error) {
 	if detail.Amount != "" {
 		task.Amount = detail.Amount
 	}
-	if detail.OrderStatus != "" {
-		task.OrderStatus = detail.OrderStatus
+	if strings.TrimSpace(detail.OrderStatus) != "" {
+		// 订单详情返回的是平台数字状态码，任务快照与订单表统一使用归一后的规范文本。
+		task.OrderStatus = db.NormalizeOrderStatus(strings.TrimSpace(detail.OrderStatus))
 	}
 	// upsertErr 保存补齐订单详情后的事实写入结果，失败时不允许进入动作执行阶段。
 	if err := c.store.Orders.Upsert(ctx, task.OrderID, db.OrderUpsertOpts{

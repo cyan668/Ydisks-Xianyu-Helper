@@ -1,6 +1,9 @@
 package orders
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Repository 定义订单用例所需的持久化、凭证锁和平台运行视图能力。
 // 实现由基础设施适配器提供，本包不依赖数据库、HTTP 或 Server。
@@ -15,6 +18,10 @@ type Repository interface {
 	GetOrder(ctx context.Context, orderID string) (*Order, error)
 	// GetItem 查询账号下的商品信息。
 	GetItem(ctx context.Context, cookieID, itemID string) (*ItemInfo, error)
+	// FindOwnershipApproval 读取 userID 名下 orderID 待执行的改挂确认，不存在时 found 为假。
+	FindOwnershipApproval(ctx context.Context, userID int64, orderID string) (approval OwnershipApproval, found bool, err error)
+	// CountOrderSaleRecords 统计 userID 名下 orderID 已发出的卡密台账条数（不限发出账号）。
+	CountOrderSaleRecords(ctx context.Context, userID int64, orderID string) (int, error)
 	// SoftDeleteOrder 逻辑删除订单。
 	SoftDeleteOrder(ctx context.Context, orderID string) (bool, error)
 	// WithTransaction 在订单写入用例中执行单个事务。
@@ -28,7 +35,7 @@ type Repository interface {
 	// UpdateRenewalCookie 更新账号续期 Cookie 和 metadata。
 	UpdateRenewalCookie(ctx context.Context, cookieID, value, metadata string, at int64) error
 	// SoftDeleteMissingOrders 删除账号下远端已不存在的订单。
-	SoftDeleteMissingOrders(ctx context.Context, cookieID string, activeIDs map[string]struct{}) (int, error)
+	SoftDeleteMissingOrders(ctx context.Context, cookieID string, activeIDs map[string]struct{}, createdSince time.Time) (int, error)
 	// ListOrdersByCookieCursor 使用复合游标读取账号订单，避免大 OFFSET 扫描。
 	ListOrdersByCookieCursor(ctx context.Context, cookieID string, limit int, afterCreatedAt, afterOrderID string) ([]OrderRow, error)
 }

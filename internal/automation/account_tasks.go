@@ -16,11 +16,26 @@ import (
 
 // TaskAutoRate 用于本次流程后续判断的任务AutoRate
 const (
-	TaskAutoRate       = "auto_rate"
-	TaskAutoPolish     = "auto_polish"
+	TaskAutoRate   = "auto_rate"
+	TaskAutoPolish = "auto_polish"
+	// TaskAutoFlower 是买家确认收货后自动向买家索要小红花的账号任务。
+	TaskAutoFlower     = "auto_flower"
 	polishItemPageSize = 20
 	polishItemMaxPages = 20
 )
+
+// accountTaskRiskMinHold 是账号任务遇到平台风控后必须保持阻断的最短时长。
+// 它不是“冷却到点自动重放”的触发条件：解除阻断还要求账号凭证已经变化（用户通过验证后更新了 Cookie），
+// 该下限只用于防止例行 Cookie 轮换在风控刚发生时就放行后台批量任务。
+const accountTaskRiskMinHold = 30 * time.Minute
+
+// accountTaskRiskBlock 记录一个账号因平台风控验证被暂停后台批量任务时的事实。
+type accountTaskRiskBlock struct {
+	// fingerprint 是遇到风控时的凭证指纹（不含凭证原文）；为空表示当时无法读取凭证，只能由用户手动执行任务解除。
+	fingerprint string
+	// blockedAt 是进入阻断的时间，用于计算最短保持时长。
+	blockedAt time.Time
+}
 
 // errAccountTaskCredentialRenewed 表示本轮任务因凭证已续期而提前结束，等待后续扫描使用新凭证重试。
 var errAccountTaskCredentialRenewed = errors.New("账号任务凭证已续期，等待下一轮重试")
@@ -30,6 +45,8 @@ type AccountTaskClient interface {
 	RateBuyer(ctx context.Context, cookiesStr, tradeID, feedback string) (*mtop.AccountTaskResult, error)
 	FetchAllItems(ctx context.Context, cookiesStr string, pageSize, maxPages int) (*mtop.ItemListResult, error)
 	PolishItem(ctx context.Context, cookiesStr, itemID string) (*mtop.AccountTaskResult, error)
+	// RequireFlower 为已确认收货订单 tradeID 向买家索要小红花；平台会给买家推送求花卡片。
+	RequireFlower(ctx context.Context, cookiesStr, tradeID string) (*mtop.AccountTaskResult, error)
 }
 
 // accountTaskCookieWriter 表示能够保留 Cookie 快照 metadata 的账号任务写回能力。
@@ -82,6 +99,50 @@ type accountTaskCoordinator struct {
 	}
 	// sessionExpired 保存 Session 失效时的凭证指纹，阻止同一凭证继续调用平台 API；仅 Token 失效不进入该阻断表。
 	sessionExpired sync.Map
+	// riskBlocked 保存遇到平台风控验证的账号（accountID → accountTaskRiskBlock），阻止调度扫描继续为该账号发起评价、擦亮请求。
+	// 该表只在内存中维护，由 sync.Map 自身保证并发安全；进程重启后清空，届时最多再探测一次。
+	riskBlocked sync.Map
+}
+
+// noteAccountTaskRisk 在账号任务返回平台风控验证错误时登记账号级阻断；其他错误不做任何处理。
+// ctx 仅用于读取凭证指纹；taskErr 是任务返回的原始错误。阻断后调度扫描不再为该账号请求平台，
+// 直到用户更新凭证（且超过最短保持时长）或手动执行一次任务。
+func (c *accountTaskCoordinator) noteAccountTaskRisk(ctx context.Context, accountID string, taskErr error) {
+	if taskErr == nil || !mtop.IsRiskVerificationErr(taskErr) {
+		return
+	}
+	// fingerprint 是当前凭证指纹；读取失败时留空，阻断只能由手动执行解除，避免在无法判断凭证是否变化时误放行。
+	fingerprint, fingerprintErr := c.accountCredentialFingerprint(ctx, accountID)
+	if fingerprintErr != nil {
+		fingerprint = ""
+	}
+	c.riskBlocked.Store(accountID, accountTaskRiskBlock{fingerprint: fingerprint, blockedAt: time.Now()})
+	c.logger.Warn("账号任务命中平台风控验证，已暂停该账号的自动评价与擦亮；请通过验证并更新 Cookie，或在确认恢复后手动执行任务", "account", accountID)
+}
+
+// accountTaskRiskBlocked 判断账号是否仍因平台风控验证被暂停后台批量任务。
+// 只有同时满足“凭证已变化”和“超过最短保持时长”才解除阻断；读取凭证失败时保持阻断并返回错误。
+func (c *accountTaskCoordinator) accountTaskRiskBlocked(ctx context.Context, accountID string) (bool, error) {
+	// stored、found 是该账号登记的风控阻断事实；未登记表示没有阻断。
+	stored, found := c.riskBlocked.Load(accountID)
+	if !found {
+		return false, nil
+	}
+	// block 是登记时保存的凭证指纹与阻断时间。
+	block := stored.(accountTaskRiskBlock)
+	if block.fingerprint == "" || time.Since(block.blockedAt) < accountTaskRiskMinHold {
+		return true, nil
+	}
+	// current、fingerprintErr 是当前凭证指纹及读取错误；无法确认凭证变化时不得放行。
+	current, fingerprintErr := c.accountCredentialFingerprint(ctx, accountID)
+	if fingerprintErr != nil {
+		return true, fingerprintErr
+	}
+	if current == block.fingerprint {
+		return true, nil
+	}
+	c.riskBlocked.Delete(accountID)
+	return false, nil
 }
 
 // accountAutomationAllowed 判断账号是否未暂停且仍处于启用状态。
@@ -116,6 +177,8 @@ func (c *accountTaskCoordinator) runAccountTask(ctx context.Context, accountID, 
 	if !allowed {
 		return AccountTaskSummary{TaskType: taskType}, fmt.Errorf("账号已停用或暂停，无法执行任务")
 	}
+	// 手动执行是用户明确发起的单次操作，视为用户已确认风控解除；若平台仍要求验证，本次执行会重新登记阻断。
+	c.riskBlocked.Delete(accountID)
 	// settings、err 用于本次流程后续判断的settings、err
 	settings, err := c.repository.Get(ctx, accountID)
 	if err != nil {
@@ -143,9 +206,12 @@ func (c *accountTaskCoordinator) runConfiguredAccountTask(ctx context.Context, s
 		summary, err = c.runAutoRate(ctx, settings)
 	case TaskAutoPolish:
 		summary, err = c.runAutoPolish(ctx, settings, beijingNow(), true)
+	case TaskAutoFlower:
+		summary, err = c.runAutoFlower(ctx, settings)
 	default:
 		return AccountTaskSummary{TaskType: taskType}, fmt.Errorf("不支持的账号任务: %s", taskType)
 	}
+	c.noteAccountTaskRisk(ctx, settings.CookieID, err)
 	if err != nil && mtop.IsSessionExpiredErr(err) {
 		err = c.recoverAccountTaskCredential(ctx, settings.CookieID, err)
 	}
@@ -185,6 +251,15 @@ func (c *accountTaskCoordinator) scanAccountTasks(ctx context.Context) {
 			}
 			continue
 		}
+		if // riskBlocked、riskErr 表示账号是否仍因平台风控验证暂停后台任务，以及读取凭证指纹的错误。
+		riskBlocked, riskErr := c.accountTaskRiskBlocked(ctx, setting.CookieID); riskErr != nil || riskBlocked {
+			if riskErr != nil {
+				c.logger.Warn("检查账号任务风控状态失败", "account", setting.CookieID, "err", riskErr)
+			} else {
+				c.logger.Debug("账号任务因平台风控验证暂停，等待凭证更新或手动执行", "account", setting.CookieID)
+			}
+			continue
+		}
 		if setting.AutoRateEnabled {
 			// summary、err 保存本轮自动评价扫描结果及其错误；成功结果必须落一条可检索日志。
 			summary, err := c.runConfiguredAccountTask(ctx, setting, TaskAutoRate)
@@ -199,13 +274,40 @@ func (c *accountTaskCoordinator) scanAccountTasks(ctx context.Context) {
 					"found", summary.Found, "success", summary.Success, "failed", summary.Failed, "skipped", summary.Skipped)
 			}
 		}
+		if setting.AutoFlowerEnabled {
+			if // blocked 表示本轮自动评价刚把 Session 判定失效；同一轮不得再为该账号发起求花请求。
+			blocked, _ := c.accountTaskSessionBlocked(ctx, setting.CookieID); blocked {
+				continue
+			}
+			if // riskBlocked 表示本轮自动评价刚刚命中风控；同一轮扫描不得再为该账号发起求花请求。
+			riskBlocked, _ := c.accountTaskRiskBlocked(ctx, setting.CookieID); riskBlocked {
+				continue
+			}
+			// flowerSummary、flowerErr 保存本轮自动求花结果及其错误；风控与 Session 失效由 runConfiguredAccountTask 统一登记。
+			flowerSummary, flowerErr := c.runConfiguredAccountTask(ctx, setting, TaskAutoFlower)
+			if flowerErr != nil {
+				if errors.Is(flowerErr, errAccountTaskCredentialRenewed) {
+					c.logger.Info("自动求小红花因凭证续期暂停，下一轮自动重试", "account", setting.CookieID, "err", flowerErr)
+				} else {
+					c.logger.Warn("自动求小红花失败", "account", setting.CookieID, "err", flowerErr)
+				}
+			} else if flowerSummary.Found > 0 {
+				c.logger.Info("自动求小红花完成", "account", setting.CookieID,
+					"found", flowerSummary.Found, "success", flowerSummary.Success, "failed", flowerSummary.Failed, "skipped", flowerSummary.Skipped)
+			}
+		}
 		if setting.AutoPolishEnabled && polishDue(setting, now) {
 			if // blocked 用于本次流程后续判断的blocked
 			blocked, _ := c.accountTaskSessionBlocked(ctx, setting.CookieID); blocked {
 				continue
 			}
+			if // riskBlocked 表示本轮自动评价刚刚命中风控；同一轮扫描不得再为该账号发起擦亮请求。
+			riskBlocked, _ := c.accountTaskRiskBlocked(ctx, setting.CookieID); riskBlocked {
+				continue
+			}
 			// polishSummary、taskErr 保存本轮擦亮结果及其错误；成功结果必须落一条可检索日志。
 			polishSummary, taskErr := c.runAutoPolish(ctx, setting, now, false)
+			c.noteAccountTaskRisk(ctx, setting.CookieID, taskErr)
 			if taskErr != nil && mtop.IsSessionExpiredErr(taskErr) {
 				taskErr = c.recoverAccountTaskCredential(ctx, setting.CookieID, taskErr)
 			}
@@ -292,6 +394,8 @@ func (c *accountTaskCoordinator) openAccountTaskCredentialSession(ctx context.Co
 	}
 	// requestContext 保存携带本轮 Cookie 会话的外部请求上下文。
 	var requestContext context.Context
+	// 声明出站账号作用域，使该请求按账号绑定的代理出站。
+	ctx = mtop.WithAccountScope(ctx, accountID)
 	// session 保存本轮平台响应的 Cookie 更新；完整快照优先于扁平 Cookie。
 	var session *mtop.CookieSession
 	// snapshot、complete 保存 metadata 中的完整 Cookie 快照及其有效性。
@@ -351,115 +455,6 @@ func (c *accountTaskCoordinator) quarantineAccountTaskRun(ctx context.Context, r
 // newAccountTaskCompensationContext 基于调用方值域创建不受其取消影响的短时补偿上下文；返回的取消函数由调用方负责释放计时器。
 func newAccountTaskCompensationContext(parent context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
-}
-
-// runAutoRate 只消费 WebSocket 已确认收货的本地完成订单；它不会以远端 MTOP 列表扫描发现候选订单。
-func (c *accountTaskCoordinator) runAutoRate(ctx context.Context, settings db.AccountTaskSettings) (AccountTaskSummary, error) {
-	// summary 用于本次流程后续判断的summary
-	summary := AccountTaskSummary{TaskType: TaskAutoRate}
-	if c.repository == nil {
-		return summary, fmt.Errorf("账号任务存储未初始化")
-	}
-	// orderIDs、err 保存本地买家已确认收货候选订单及读取错误；该读取不触达闲鱼平台。
-	orderIDs, err := c.repository.DueAutoRateOrderIDs(ctx, settings.CookieID, 200)
-	if err != nil {
-		return summary, fmt.Errorf("读取本地已评价订单: %w", err)
-	}
-	summary.Found = len(orderIDs)
-	if len(orderIDs) == 0 {
-		// err 保存本地候选为空时写入扫描时间的错误。
-		if err := c.repository.MarkRateScan(ctx, settings.CookieID, time.Now().UTC().Unix()); err != nil {
-			return summary, fmt.Errorf("保存自动评价本地扫描时间: %w", err)
-		}
-		return summary, nil
-	}
-	if c.client() == nil {
-		return summary, fmt.Errorf("自动评价客户端未初始化")
-	}
-	// credential、err 保存仅在存在本地候选订单时才读取的 Cookie 会话及其读取错误。
-	credential, err := c.openAccountTaskCredentialSession(ctx, settings.CookieID)
-	if err != nil {
-		return summary, err
-	}
-	// current 保存本轮任务当前可继续使用的扁平 Cookie。
-	current := credential.cookieValue
-	// orderID 表示当前由买家确认收货 WebSocket 确认、可执行评价动作的订单。
-	for _, orderID := range orderIDs {
-		// runKey 用于本次流程后续判断的运行Key
-		runKey := "rate:" + settings.CookieID + ":" + orderID
-		// claimed、err 用于本次流程后续判断的claimed、err
-		claimed, err := c.repository.ClaimRun(ctx, db.AccountTaskRun{RunKey: runKey, CookieID: settings.CookieID,
-			TaskType: TaskAutoRate, TargetID: orderID}, time.Now().UTC().Unix())
-		if err != nil {
-			return summary, err
-		}
-		if !claimed {
-			summary.Skipped++
-			continue
-		}
-		// result、rateErr 用于本次流程后续判断的result、rateErr
-		result, rateErr := c.client().RateBuyer(credential.requestContext, current, orderID, settings.RateContent)
-		// alreadyRated 表示平台明确回答订单已评价；评价目标已达成，按成功收口，不再重试也不计为失败。
-		alreadyRated := rateErr != nil && mtop.IsRateAlreadyRatedErr(rateErr)
-		if !alreadyRated && (rateErr != nil || result == nil || !result.Success) {
-			// persistErr 保存动作失败前已收到的响应 Cookie，避免平台已轮换凭证却被错误路径丢弃。
-			_, persistErr := c.persistTaskCookieSession(ctx, settings.CookieID, current, "", &credential)
-			// message 用于本次流程后续判断的消息
-			message := errorString(rateErr)
-			if result != nil && result.Message != "" {
-				message = result.Message
-			}
-			// retryAt 保存失败运行记录的下一次自动执行时间；超过评价期限的订单属于永久失败，必须保持为零并排除后续抢占。
-			retryAt := time.Now().UTC().Add(10 * time.Minute).Unix()
-			if mtop.IsRateOrderExpiredErr(rateErr) || mtop.IsRateOrderNotRateableErr(rateErr) {
-				message = db.NoRetryErrorPrefix + ": " + message
-				retryAt = 0
-			}
-			// finishErr 保存失败结果的落库错误；失败时隔离运行记录，避免错误状态不明导致重放。
-			finishErr := c.finishAccountTaskRun(ctx, runKey, "failed", 0, 1, message, retryAt)
-			if finishErr != nil {
-				return summary, errors.Join(rateErr, persistErr, finishErr)
-			}
-			summary.Failed++
-			if persistErr != nil {
-				return summary, errors.Join(rateErr, persistErr)
-			}
-			// Token 内部刷新耗尽后停止当前批次，避免继续用失效签名请求其它订单；不触发账号续期。
-			if mtop.IsSessionExpiredErr(rateErr) || mtop.IsMTopTokenExpiredErr(rateErr) || mtop.IsRiskVerificationErr(rateErr) {
-				return summary, rateErr
-			}
-			continue
-		}
-		// updatedCookies 保存评价接口返回的最新 Cookie；cookieErr 表示动作成功后同步 Cookie 的落库错误。
-		// responseCookies 是评价响应携带的最新 Cookie；已评价错误可能没有结果对象，此时为空。
-		responseCookies := ""
-		if result != nil {
-			responseCookies = result.UpdatedCookies
-		}
-		// updatedCookies、cookieErr 分别保存合并后的最新 Cookie 及其落库错误。
-		updatedCookies, cookieErr := c.persistTaskCookieSession(ctx, settings.CookieID, current, responseCookies, &credential)
-		if cookieErr != nil {
-			return summary, c.quarantineAccountTaskRun(ctx, runKey, summary.Success+1, summary.Failed, cookieErr)
-		}
-		current = updatedCookies
-		// successMessage 仅在平台提示已评价时记录原因，便于运行记录区分真实评价与历史已评价。
-		successMessage := ""
-		if alreadyRated {
-			successMessage = "平台显示订单已评价，无需重复评价"
-		}
-		// finishErr 保存评价成功结果的落库错误；失败时会把运行记录隔离为人工核对。
-		finishErr := c.finishAccountTaskRun(ctx, runKey, "success", 1, 0, successMessage, 0)
-		if finishErr != nil {
-			return summary, finishErr
-		}
-		summary.Success++
-	}
-	// markErr 表示自动评价扫描时间写入失败；不能静默忽略，否则调度状态会永久滞后。
-	markErr := c.repository.MarkRateScan(ctx, settings.CookieID, time.Now().UTC().Unix())
-	if markErr != nil {
-		return summary, fmt.Errorf("保存自动评价扫描时间: %w", markErr)
-	}
-	return summary, nil
 }
 
 // runAutoPolish 封装运行AutoPolish业务协调。
@@ -547,7 +542,10 @@ func (c *accountTaskCoordinator) runAutoPolish(ctx context.Context, settings db.
 			}
 			// Token 内部刷新耗尽或平台要求风控验证后立即停止当前批次，不再向平台发送后续请求。
 			if mtop.IsSessionExpiredErr(polishErr) || mtop.IsMTopTokenExpiredErr(polishErr) || mtop.IsRiskVerificationErr(polishErr) {
-				return summary, errors.Join(polishErr, persistErr, c.finishAccountTaskRun(ctx, runKey, "failed", summary.Success, summary.Failed, lastError, 0))
+				// abortRetryAt 是中止批次的最早重试时间。领取条件是“重试时间 <= 当前时间”，写 0 等于立即可重领，
+				// 下一轮扫描就会重新拉取商品列表并从头擦亮；这里与其他失败路径一致延后 10 分钟，风控另由账号级阻断拦截。
+				abortRetryAt := time.Now().UTC().Add(10 * time.Minute).Unix()
+				return summary, errors.Join(polishErr, persistErr, c.finishAccountTaskRun(ctx, runKey, "failed", summary.Success, summary.Failed, lastError, abortRetryAt))
 			}
 			if persistErr != nil {
 				// isolateErr 将平台失败与凭证落库失败后的运行记录收口到人工核对，避免运行永久停留在 running。

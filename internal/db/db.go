@@ -20,13 +20,12 @@ import (
 
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
 )
 
 // migrationsFS 用于本次流程后续判断的migrationsFS
 //
-//go:embed migrations/sqlite/*.sql migrations/mysql/*.sql migrations/postgres/*.sql
+//go:embed migrations/sqlite/*.sql migrations/mysql/*.sql migrations/postgres/*.sql custom_migrations/*/*.sql
 var migrationsFS embed.FS
 
 // Dialect 标识数据库方言。
@@ -201,28 +200,26 @@ func forceMySQLParam(dsn, key, value string) string {
 
 // Migrate 执行嵌入式 goose 迁移，按方言选择子目录。
 func Migrate(ctx context.Context, db *sql.DB, dialect Dialect) error {
-	// gooseDialect 用于本次流程后续判断的gooseDialect
-	var gooseDialect string
-	// subdir 用于本次流程后续判断的subdir
-	var subdir string
 	switch dialect {
-	case DialectSQLite:
-		gooseDialect, subdir = "sqlite3", "sqlite"
-	case DialectMySQL:
-		gooseDialect, subdir = "mysql", "mysql"
-	case DialectPostgres:
-		gooseDialect, subdir = "postgres", "postgres"
+	case DialectSQLite, DialectMySQL, DialectPostgres:
 	default:
 		return fmt.Errorf("未知方言: %s", dialect)
 	}
-	if // err 用于本次流程后续判断的err
-	err := goose.SetDialect(gooseDialect); err != nil {
-		return fmt.Errorf("设置 goose dialect: %w", err)
+	// err 先搬移已验证的旧定制账本，再按独立来源执行迁移，避免相同编号跳过不同 DDL。
+	if err := migrateCustomHistory(ctx, db, dialect); err != nil {
+		return fmt.Errorf("识别旧定制迁移: %w", err)
 	}
-	goose.SetBaseFS(migrationsFS)
-	if // err 用于本次流程后续判断的err
-	err := goose.Up(db, "migrations/"+subdir); err != nil {
-		return fmt.Errorf("执行迁移: %w", err)
+	// directory 按官方、定制顺序执行；独立账本使后续官方编号不再与定制冲突。
+	for _, directory := range []string{"migrations", "custom_migrations"} {
+		// provider、err 使用固定连接执行迁移，SQLite 重建通知父表时 PRAGMA 必须作用于同一连接。
+		provider, err := migrationProvider(db, dialect, directory)
+		if err != nil {
+			return err
+		}
+		// err 为当前来源升级故障，禁止启动部分初始化的运行时。
+		if _, err := provider.Up(ctx); err != nil {
+			return fmt.Errorf("执行 %s 迁移: %w", directory, err)
+		}
 	}
 	// err 保存自动化规则规格迁移错误。
 	if err := migratePendingAutomationSKURules(ctx, db); err != nil {

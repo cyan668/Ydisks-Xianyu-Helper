@@ -3,16 +3,21 @@ import React,{ Suspense,useCallback,useEffect,useMemo,useRef,useState } from 're
 import { createPortal } from 'react-dom';
 import type { AccountDetail,Item,ItemAIOverride,ItemAISettings,PublishLocation,ShippingRule } from '../api';
 import {
+assignItemGroup,
 getAccountDetails,
 getItemPublishBatches,
 getItems,
 getShippingRules,
+itemErrorMessage,
 } from '../api';
-import { batchStatusClass,batchStatusText } from '../batchState';
+import { useItemGroups } from '../useItemGroups';
+import { applyItemGroupAssignment,itemSelectionKey,matchesItemGroupFilter,type ItemGroupTabFilter } from '../itemGroups';
+import ItemGroupSelect from '../components/ItemGroupSelect';
+import { batchStatusClass,batchStatusText,toBatchFallbackCategory } from '../batchState';
 import { BatchPhaseIndicator } from '../components/BatchPhaseIndicator';
-import ItemTable from '../components/ItemTable';
+import { CategoryCandidatePicker } from '../components/CategoryCandidatePicker';
 import { ManualLocationPicker } from '../components/ManualLocationPicker';
-import { consumeSelectedFile } from '../fileInput';
+import { consumeSelectedFile } from '../../../../shared/browser/fileInput';
 import { useItemPublishBatch } from '../hooks';
 import { useItemActions } from '../itemActions';
 import { matchesRuleCoverageFilter,paginateItems,TRADE_AUTOMATION_TRIGGERS,type RuleCoverageFilter } from '../ruleCoverage';
@@ -57,13 +62,23 @@ const itemAIStatusClass: Record<ItemAIOverride, string> = {
 };
 
 // ItemList 渲染商品列表组件。
-const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesEditor: ImagesEditor, publishSpecsEditor: SpecsEditor, itemAISettingsModal: ItemAISettingsModal, libraryImagePicker: LibraryPicker }) => {
+const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, itemTable: ItemTable, itemGroupToolbar: ItemGroupToolbar, addToGroupDialog: AddToGroupDialog, publishImagesEditor: ImagesEditor, publishSpecsEditor: SpecsEditor, itemAISettingsModal: ItemAISettingsModal, itemStockModal: ItemStockModal, libraryImagePicker: LibraryPicker, itemExportButton: ItemExportButton }) => {
   // libraryPickerOpen 表示单品发布的图片库选择器是否打开，属于瞬时 UI 状态。
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
   // [items, 解构得到当前 Hook 返回的状态和操作函数。
   const [items, setItems] = useState<Item[]>([]);
   // [shippingRules, 解构得到当前 Hook 返回的状态和操作函数。
   const [shippingRules, setShippingRules] = useState<ShippingRule[]>([]);
+  // itemGroups、itemGroupError 是分组与加载失败提示；写入与重读经 Hook 保证旧响应不覆盖新状态。
+  const { groups: itemGroups, error: itemGroupError, updateGroups: setItemGroups, refreshGroups: refreshItemGroups } = useItemGroups();
+  // assigningItemKey 是正在改组的商品键（账号-商品），对应行下拉禁用防重复提交。
+  const [assigningItemKey, setAssigningItemKey] = useState('');
+  // groupTab 是分组标签栏当前筛选：全部商品、未分组或一个分组；与账号、规则筛选叠加。
+  const [groupTab, setGroupTab] = useState<ItemGroupTabFilter>({ kind: 'all' });
+  // selectedItemKeys 是批量勾选的商品键集合（账号-商品），跨筛选保留，批量改组成功后清空。
+  const [selectedItemKeys, setSelectedItemKeys] = useState<ReadonlySet<string>>(new Set());
+  // addToGroupOpen 表示当前分组的「添加商品」弹窗是否打开；标签栏按钮与卡片空状态共用。
+  const [addToGroupOpen, setAddToGroupOpen] = useState(false);
   // [accounts, 解构得到当前 Hook 返回的状态和操作函数。
   const [accounts, setAccounts] = useState<AccountDetail[]>([]);
   // [selectedAccount, 解构得到当前 Hook 返回的状态和操作函数。
@@ -78,6 +93,8 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
   const [listPage, setListPage] = useState(1);
   // [itemAISettingsTarget, setItemAISettingsTarget] 保存当前打开商品级 AI 配置的商品。
   const [itemAISettingsTarget, setItemAISettingsTarget] = useState<Item | null>(null);
+  // [itemStockTarget, setItemStockTarget] 保存当前打开库存调整的商品；只有用户点击才会触发库存读取。
+  const [itemStockTarget, setItemStockTarget] = useState<Item | null>(null);
   // itemsRequestGeneration 标识商品列表最新一次读取，旧响应不得覆盖较新的同步或刷新结果。
   const itemsRequestGeneration = useRef(0);
   // shippingRulesRequestGeneration 标识发货规则最新一次读取，旧响应不得覆盖较新的规则配置。
@@ -114,6 +131,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
     batchCategoryKeyword,
     setBatchCategoryKeyword,
     batchCategoryLoading,
+    batchCategoryCandidates,
     batchFallbackCategory,
     setBatchFallbackCategory,
     batchPreview,
@@ -166,6 +184,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
     publishCategoryKeyword,
     setPublishCategoryKeyword,
     publishCategoryLoading,
+    publishCategoryCandidates,
     publishCategory,
     setPublishCategory,
     selectedItem,
@@ -233,6 +252,53 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
     };
   }, []);
 
+  // handleAssignGroup 把商品移入目标分组（空串为移出），成功后本地同步成员展示，失败提示且不改展示。
+  const handleAssignGroup = useCallback(/* assignGroupCallback 执行单商品改组并同步本地分组状态。 */ async (item: Item, groupId: string) => {
+    // itemKey 标识正在改组的商品行。
+    const itemKey = `${item.cookie_id}-${item.item_id}`;
+    setAssigningItemKey(itemKey);
+    try {
+      await assignItemGroup(item.cookie_id, item.item_id, groupId);
+      setItemGroups(/* current 是改组前的分组列表。 */ current => applyItemGroupAssignment(current, item.cookie_id, item.item_id, groupId));
+    } catch (failure /* failure 是改组失败原因。 */) {
+      alert(itemErrorMessage(failure, '改组失败，请重试'));
+    } finally {
+      setAssigningItemKey(/* current 是当前改组键，只清掉自己这一行。 */ current => current === itemKey ? '' : current);
+    }
+  }, []);
+
+
+  // toggleItemSelection 勾选或取消勾选一件商品，集合按商品键增删且不改动旧集合。
+  const toggleItemSelection = useCallback(/* toggleSelectionCallback 增删批量勾选集合中的商品键。 */ (item: Item, checked: boolean) => {
+    setSelectedItemKeys(/* current 是勾选前的商品键集合。 */ current => {
+      // next 是增删后的新集合，避免直接修改状态引用。
+      const next = new Set(current);
+      if (checked) next.add(itemSelectionKey(item)); else next.delete(itemSelectionKey(item));
+      return next;
+    });
+  }, []);
+
+  // toggleSelectItems 全选或取消全选给定商品集合，只增删这批商品键，不影响其他已选商品。
+  const toggleSelectItems = useCallback(/* toggleSelectItemsCallback 批量增删勾选集合中的商品键。 */ (targetItems: Item[], checked: boolean) => {
+    setSelectedItemKeys(/* current 是全选操作前的商品键集合。 */ current => {
+      // next 是增删这批商品键后的新集合。
+      const next = new Set(current);
+      for (const /* item 是本批全选或取消全选的一件商品。 */ item of targetItems) {
+        if (checked) next.add(itemSelectionKey(item)); else next.delete(itemSelectionKey(item));
+      }
+      return next;
+    });
+  }, []);
+
+  // changeGroupTab 切换分组标签筛选并回到列表第一页。
+  const changeGroupTab = useCallback(/* changeGroupTabCallback 同步标签筛选与页码。 */ (tab: ItemGroupTabFilter) => {
+    setGroupTab(tab);
+    setListPage(1);
+  }, []);
+  // openAddToGroup、closeAddToGroup 打开和关闭当前分组的添加商品弹窗。
+  const openAddToGroup = () => setAddToGroupOpen(true);
+  const closeAddToGroup = () => setAddToGroupOpen(false);
+
   // rulesForItem 规则列表For商品，负责当前功能中的对应处理。
   const rulesForItem = (item: Item) => shippingRules.filter(/* 当前回调处理集合中的单个元素。 */ rule =>
     rule.cookie_id === item.cookie_id && rule.item_id === item.item_id
@@ -245,11 +311,22 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
     /* 当前回调处理集合中的单个元素。 */ () => new Map(accounts.map(/* 当前回调处理集合中的单个元素。 */ account => [account.id, account])),
     [accounts],
   );
-  // visibleItems 可见商品列表。
-  const visibleItems = useMemo(
-    /* 先按账号再按交易自动化覆盖情况筛选商品。 */ () => items.filter(/* item 是待判断的商品。 */ item => (!accountFilter || item.cookie_id === accountFilter) && matchesRuleCoverageFilter(item, ruleFilter, shippingRules)),
-    [accountFilter, ruleFilter, items, shippingRules],
+  // accountScopedItems 是只按账号筛选后的商品，分组标签件数以它为口径，不受规则筛选影响。
+  const accountScopedItems = useMemo(
+    /* 按账号筛选商品，空筛选表示全部账号。 */ () => items.filter(/* item 是待判断所属账号的商品。 */ item => !accountFilter || item.cookie_id === accountFilter),
+    [accountFilter, items],
   );
+  // visibleItems 是账号、分组标签与交易自动化覆盖三层筛选叠加后的可见商品，卡片与列表共用。
+  const visibleItems = useMemo(
+    /* 在账号范围内再按分组标签与规则覆盖情况筛选商品。 */ () => accountScopedItems.filter(/* item 是待判断分组与规则覆盖的商品。 */ item => matchesItemGroupFilter(item, itemGroups, groupTab) && matchesRuleCoverageFilter(item, ruleFilter, shippingRules)),
+    [accountScopedItems, itemGroups, groupTab, ruleFilter, shippingRules],
+  );
+  // selectedGroup 是当前选中分组标签对应的分组，未选具体分组或分组已被删时为空。
+  const selectedGroup = groupTab.kind === 'group'
+    ? itemGroups.find(/* group 是分组列表中的一个分组。 */ group => group.id === groupTab.groupId) ?? null
+    : null;
+  // emptyItemsText 是无可见商品时的提示，按当前筛选层级说明原因。
+  const emptyItemsText = ruleFilter ? '没有符合该规则筛选条件的商品' : groupTab.kind === 'ungrouped' ? '暂无未分组商品' : groupTab.kind === 'group' ? '这个分组还没有商品' : accountFilter ? '该账号暂无商品数据' : '暂无商品数据，请选择账号进行同步';
   // pagedItems 是列表模式当前页的分页结果，由可见商品与页码推导。
   const pagedItems = useMemo(/* 按请求页码切分可见商品。 */ () => paginateItems(visibleItems, listPage), [visibleItems, listPage]);
   // changeViewMode 切换展示模式并尽力保存偏好；存储失败不影响本次切换。
@@ -320,7 +397,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
             </button>
             <button
               onClick={openAddModal}
-              className="px-5 py-3 rounded-2xl font-bold bg-gray-900 text-white hover:bg-gray-800 transition-colors flex items-center gap-2 shadow-lg"
+              className="px-5 py-3 rounded-2xl font-bold bg-contrast text-on-contrast hover:bg-contrast/90 transition-colors flex items-center gap-2 shadow-lg"
             >
               <Plus className="w-4 h-4" />
               添加商品
@@ -362,7 +439,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                   aria-label="按账号筛选商品列表"
                   className="ios-input w-full pl-10 pr-9 py-3 rounded-xl text-sm"
                   value={accountFilter}
-                  onChange={/* 切换账号筛选并回到列表第一页。 */ event => { setAccountFilter(event.target.value); setListPage(1); }}
+                  onChange={/* 切换账号筛选只影响商品范围，分组标签对所有账号通用、不随之重置；回到列表第一页。 */ event => { setAccountFilter(event.target.value); setListPage(1); }}
                 >
                   <option value="">全部账号</option>
                   {accounts.map(/* 当前回调处理集合中的单个元素。 */ account => (
@@ -389,6 +466,8 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                 ))}
               </select>
             </div>
+            {/* 导出当前账号筛选下的商品列表（CSV），只读本地数据，不请求平台 */}
+            {ItemExportButton && <Suspense fallback={null}><ItemExportButton cookieId={accountFilter} /></Suspense>}
             <div className="flex flex-col gap-1.5">
               <span className="px-1 text-[11px] font-extrabold tracking-wide text-gray-500">展示方式</span>
               <div role="group" aria-label="商品展示方式" className="flex rounded-xl bg-gray-100 p-1">
@@ -402,20 +481,42 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
             </div>
       </div>
 
+      <Suspense fallback={null}>
+        <ItemGroupToolbar items={items} scopedItems={accountScopedItems} visibleItems={visibleItems} groups={itemGroups}
+          onGroupsChange={setItemGroups} onRefresh={refreshItemGroups} tab={groupTab} onTabChange={changeGroupTab} selectedKeys={selectedItemKeys}
+          onSelectedKeysChange={setSelectedItemKeys} onToggleItems={toggleSelectItems} onAddItems={openAddToGroup} />
+      </Suspense>
+      {addToGroupOpen && selectedGroup && (
+        <Suspense fallback={null}>
+          <AddToGroupDialog items={items} groups={itemGroups} group={selectedGroup} onGroupsChange={setItemGroups} onRefresh={refreshItemGroups}
+            accountNickname={accountNickname} formatPrice={formatItemPrice} onClose={closeAddToGroup} />
+        </Suspense>
+      )}
+
+      {itemGroupError && <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800">{itemGroupError}</div>}
       {viewMode === 'list' ? (
         <div className="space-y-4">
+          <Suspense fallback={null}>
           <ItemTable
             items={pagedItems.rows}
             rules={shippingRules}
             accountNickname={accountNickname}
             formatPrice={formatItemPrice}
             aiStatusText={itemAIStatusText}
+            groups={itemGroups}
+            assigningItemKey={assigningItemKey}
+            onAssignGroup={/* 列表行改组，账号取自商品行。 */ (item, groupId) => void handleAssignGroup(item, groupId)}
             onConfigureDelivery={onConfigureDelivery}
             onOpenAISettings={setItemAISettingsTarget}
+            onOpenStock={ItemStockModal ? setItemStockTarget : undefined}
             onEdit={handleEdit}
             onDelete={handleDelete}
-            emptyText={ruleFilter ? '没有符合该规则筛选条件的商品' : accountFilter ? '该账号暂无商品数据' : '暂无商品数据，请选择账号进行同步'}
+            emptyText={emptyItemsText}
+            selectedItemKeys={selectedItemKeys}
+            onToggleItemSelection={toggleItemSelection}
+            onToggleSelectAll={/* checked 是表头全选框状态，只增删本页商品行。 */ checked => toggleSelectItems(pagedItems.rows, checked)}
           />
+          </Suspense>
           {pagedItems.totalPages > 1 && (
             <div className="flex items-center justify-center gap-3 text-sm text-gray-600">
               <button type="button" disabled={pagedItems.page <= 1} onClick={/* 跳转到上一页。 */ () => setListPage(pagedItems.page - 1)} className="rounded-lg bg-gray-100 px-3 py-1.5 font-bold disabled:opacity-40">上一页</button>
@@ -436,7 +537,12 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
             // aiOverride 是列表 DTO 提供的商品级 AI 摘要状态，缺省时按继承账号处理。
             const aiOverride = item.ai_override || 'inherit';
             return (
-              <div key={`${item.cookie_id}-${item.item_id}`} className="ios-card p-3 rounded-2xl hover:shadow-lg transition-all group relative flex flex-col">
+              <div key={`${item.cookie_id}-${item.item_id}`} className={`ios-card p-3 rounded-2xl hover:shadow-lg transition-all group relative flex flex-col ${selectedItemKeys.has(itemSelectionKey(item)) ? 'ring-2 ring-brand' : ''}`}>
+                  <label className="mb-2 inline-flex cursor-pointer items-center gap-1.5 self-start text-[11px] font-extrabold text-gray-500">
+                    <input type="checkbox" aria-label={`选择商品：${item.item_title || item.item_id}`} checked={selectedItemKeys.has(itemSelectionKey(item))}
+                      onChange={/* event 是卡片勾选框变化事件，checked 为该商品勾选后的状态。 */ event => toggleItemSelection(item, event.target.checked)} className="h-4 w-4" />
+                    选择
+                  </label>
                   <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-10">
                       <button
                         onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => handleEdit(item)}
@@ -478,6 +584,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                       </span>
                   </div>
                   <div className="space-y-2 mt-auto">
+                      <ItemGroupSelect item={item} groups={itemGroups} disabled={assigningItemKey === `${item.cookie_id}-${item.item_id}`} onAssign={/* 卡片改组，账号取自商品卡片。 */ (target, groupId) => void handleAssignGroup(target, groupId)} />
                       <button
                         type="button"
                         onClick={/* itemAISettingsOpenHandler 仅在用户点击时打开弹窗并触发详情读取。 */ () => setItemAISettingsTarget(item)}
@@ -488,9 +595,14 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                         <span className="flex min-w-0 items-center gap-1.5"><Bot className="h-3.5 w-3.5 shrink-0" /><span className="truncate">AI 客服</span></span>
                         <span className="shrink-0">{itemAIStatusText[aiOverride]}</span>
                       </button>
+                      {ItemStockModal && (
+                        <button type="button" onClick={/* itemStockOpenHandler 仅在用户点击时打开弹窗并触发库存读取。 */ () => setItemStockTarget(item)} className="flex w-full items-center justify-between gap-2 rounded-lg bg-gray-100 px-2.5 py-2 text-[11px] font-extrabold text-gray-700 transition-colors hover:bg-gray-200" aria-label={`调整库存：${item.item_title || item.item_id}`}>
+                          <span>调整库存</span>
+                        </button>
+                      )}
                       <button
                         onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => onConfigureDelivery(item)}
-                        className={`w-full flex items-center justify-between gap-1 px-2.5 py-2 rounded-lg text-[11px] font-extrabold transition-all ${hasRule ? 'bg-gray-900 text-white hover:bg-black' : 'bg-brand text-white hover:bg-brand-highlight shadow-md shadow-blue-100'}`}
+                        className={`w-full flex items-center justify-between gap-1 px-2.5 py-2 rounded-lg text-[11px] font-extrabold transition-all ${hasRule ? 'bg-contrast text-on-contrast hover:bg-contrast/90' : 'bg-brand text-on-contrast hover:bg-brand-highlight shadow-md shadow-blue-100'}`}
                       >
                         <span className="flex items-center gap-1.5"><Link2 className="w-3.5 h-3.5" />{deliveryRuleCount > 0 ? `${deliveryRuleCount} 条发货规则` : hasRule ? '查看发货规则' : '关联发货规则'}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
@@ -502,7 +614,12 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
           {visibleItems.length === 0 && (
              <div className="col-span-full py-20 text-center text-gray-400">
                  <ShoppingBag className="w-12 h-12 mx-auto mb-4 opacity-30" />
-                 {ruleFilter ? '没有符合该规则筛选条件的商品' : accountFilter ? '该账号暂无商品数据' : '暂无商品数据，请选择账号进行同步'}
+                 <div>{emptyItemsText}</div>
+                 {selectedGroup && !ruleFilter && (
+                   <button type="button" onClick={openAddToGroup} className="ios-btn-primary mt-4 inline-flex items-center gap-1 rounded-xl px-5 py-2.5 text-sm font-extrabold">
+                     <Plus className="h-4 w-4" />添加商品
+                   </button>
+                 )}
              </div>
           )}
       </div>
@@ -639,6 +756,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                     {publishCategoryLoading ? '匹配中...' : '获取类目'}
                   </button>
                 </div>
+                <CategoryCandidatePicker candidates={publishCategoryCandidates} selectedCatId={publishCategory?.cat_id} onSelect={setPublishCategory} />
                 {publishCategory ? (
                   <div className="flex items-center justify-between gap-3 rounded-xl bg-white px-3 py-2 text-sm">
                     <div><span className="font-bold text-gray-900">{publishCategory.cat_name}</span><span className="ml-2 font-mono text-xs text-gray-500">{publishCategory.cat_id} · 频道 {publishCategory.channel_cat_id}</span></div>
@@ -784,6 +902,11 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                         {batchCategoryLoading ? '匹配中...' : '获取类目'}
                       </button>
                     </div>
+                    <CategoryCandidatePicker
+                      candidates={batchCategoryCandidates}
+                      selectedCatId={batchFallbackCategory.catId}
+                      onSelect={/* 把点选的候选类目写回批量默认类目。 */ candidate => setBatchFallbackCategory(toBatchFallbackCategory(candidate))}
+                    />
                     {batchFallbackCategory.catId ? (
                       <div className="flex min-h-[46px] items-center justify-between gap-3 border-t border-amber-200 pt-3">
                         <div className="min-w-0">
@@ -879,8 +1002,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                       <p className="mt-3 leading-5 text-blue-800">
                         每一组依次写“卡密组 ID : 每件发送几份 : 等待几秒”。份数不写时按 1 份处理，等待时间不写时立即发送。需要发送多种卡密时，用英文分号 <code className="font-bold">;</code> 隔开。
                       </p>
-                    </div>
-                    <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white">
+                    </div>                    <div className="overflow-x-auto rounded-xl border border-gray-100 bg-white">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-gray-50 text-gray-500">
                           <tr>
@@ -897,7 +1019,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                             ['价格', '每个商品都要填', '只填数字，例如 19.90'],
                             ['原价', '可以留空', '需要展示划线原价时填写，例如 29.90'],
                             ['库存', '可以留空', '留空按 1 件处理；填写时必须大于 0'],
-                            ['邮费模式', '可以留空', '留空表示包邮；包邮填 free，固定邮费填 fixed'],
+                            ['邮费模式', '可以留空', '留空表示包邮。包邮填 free（或“包邮”）；网盘、虚拟资源等无需邮寄填 none（或“无需邮寄”）；按距离计费填 distance；固定邮费填 fixed'],
                             ['邮费', '邮费模式填 fixed 时填写', '只填数字，例如 8.00'],
                             ['图片', '每个商品都要填', '填写 zip 内图片路径或图片网址；多张图片用英文分号隔开'],
                             ['类目ID', '需要指定当前行默认类目时填写', '必须和“类目名称、频道类目ID”同时填写；优先于自动识别'],
@@ -905,9 +1027,11 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                             ['频道类目ID', '覆盖类目时必填', '必须填写闲鱼返回的准确频道类目 ID'],
                             ['淘宝类目ID', '按闲鱼返回填写', '“电子资料”无淘宝类目 ID，保持为空'],
                             ['付款发货启用', '需要付款后自动发货时填写', '填“是”表示开启；不需要时填“否”或留空'],
-                            ['付款发货内容', '“付款发货启用”填“是”时填写', '从“卡密库存”页面取得卡密组 ID，按上方示例填写'],
+                            ['付款发货内容', '“付款发货启用”填“是”时填写', '从“卡密库存”页面取得卡密组 ID，按上方示例填写；每个商品发不同链接时，填共用发货模板 T模板ID（如 T1、T1:30），链接写在“变量.xxx”列，导入不会新建卡密或模板'],
                             ['评价赠品启用', '需要评价赠品时填写', '填“是”表示开启；不需要时填“否”或留空'],
-                            ['评价赠品内容', '“评价赠品启用”填“是”时填写', '格式和付款发货内容相同，也可以同时发送多个卡密组'],
+                            ['评价赠品内容', '“评价赠品启用”填“是”时填写', '格式和付款发货内容相同，也可以同时发送多个卡密组或使用 T模板ID'],
+                            ['变量.xxx', '使用的发货模板含 {{custom.xxx}} 时填写', '表头写“变量.”加变量名，例如 变量.link；每行填本商品的取值，如网盘链接，可包含冒号和分号'],
+                            ['模板卡密.xxx', '使用的发货模板含 {{cards.xxx}} 时填写', '表头写“模板卡密.”加变量名；每行填“卡密组ID:每件份数”，例如 101:1'],
                             ['求评价启用', '需要自动求评价时填写', '填“是”表示开启；不需要时填“否”或留空'],
                             ['求评价等待小时', '“求评价启用”填“是”时填写', '填写等待小时数；留空按 72 小时处理'],
                             ['求评价文案', '“求评价启用”填“是”时填写', '填写要发送给买家的求评价消息'],
@@ -1066,7 +1190,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
               {(batchPhase === 'running' || batchPhase === 'done') && batchDetail && (
                 <div className="flex gap-3 w-full">
                   {batchDetail.status === 'running' ? (
-                    <button disabled={batchLoading} onClick={handleCancelBatch} className="flex-1 px-6 py-3.5 rounded-xl bg-gray-900 text-white hover:bg-black font-bold">
+                    <button disabled={batchLoading} onClick={handleCancelBatch} className="flex-1 px-6 py-3.5 rounded-xl bg-contrast text-on-contrast hover:bg-contrast/90 font-bold">
                       取消任务
                     </button>
                   ) : batchDetail.status === 'canceling' ? (
@@ -1074,7 +1198,7 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
                       正在保存远端结果并安全取消…
                     </button>
                   ) : (
-                    <button onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => window.open(`/api/v1/items/publish-batches/${batchDetail.id}/result.csv`, '_blank')} className="flex-1 px-6 py-3.5 rounded-xl bg-gray-900 text-white hover:bg-black font-bold">
+                    <button onClick={/* 当前回调处理用户交互或异步状态变化。 */ () => window.open(`/api/v1/items/publish-batches/${batchDetail.id}/result.csv`, '_blank')} className="flex-1 px-6 py-3.5 rounded-xl bg-contrast text-on-contrast hover:bg-contrast/90 font-bold">
                       下载结果
                     </button>
                   )}
@@ -1108,6 +1232,15 @@ const ItemList: React.FC<ItemListProps> = ({ onConfigureDelivery, publishImagesE
             open
             onClose={/* itemAISettingsCloseHandler 关闭商品级 AI 配置弹窗。 */ () => setItemAISettingsTarget(null)}
             onSaved={handleItemAISettingsSaved}
+          />
+        </Suspense>
+      )}
+      {ItemStockModal && itemStockTarget && (
+        <Suspense fallback={null}>
+          <ItemStockModal
+            item={itemStockTarget}
+            open
+            onClose={/* itemStockCloseHandler 关闭库存调整弹窗。 */ () => setItemStockTarget(null)}
           />
         </Suspense>
       )}

@@ -59,6 +59,9 @@ func (s *Scheduler) paidRecoveryReady(ctx context.Context, task Task, run db.Aut
 		}
 		return false, nil
 	}
+	if conflictsWithOrder(task, order) || conflictsWithOrder(Task{ItemID: run.ItemID, BuyerID: run.BuyerID, ChatID: run.ChatID}, order) {
+		return false, s.quarantineRunForReview(ctx, run, "付款快照与当前商品、买家或会话不一致，已停止自动恢复")
+	}
 	if task.Source == "ws" && task.OrderRole != OrderRoleSeller {
 		// _, sellerVerified、roleReason、roleErr 保存历史 WS 运行的未知角色核验结果；恢复路径不能沿用旧快照猜测卖家身份。
 		_, sellerVerified, roleReason, roleErr := s.center.authorizeWebSocketSellerTaskWithOrder(ctx, task, order)

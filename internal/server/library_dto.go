@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -94,6 +95,20 @@ type libraryTemplateReviewRequest struct {
 	DelaySeconds int `json:"delay_seconds"`
 }
 
+// UnmarshalJSON 解码求评价配置；请求省略 after_shipped_hours（或为 null）时按默认 72 小时处理，
+// 与显式 0（发货后立即发送）区分，避免旧客户端省略字段后规则变成立即发送。data 是原始 JSON。
+func (request *libraryTemplateReviewRequest) UnmarshalJSON(data []byte) error {
+	// plain 是不带自定义解码方法的同结构类型，避免递归调用。
+	type plain libraryTemplateReviewRequest
+	// decoded 预置默认等待小时，JSON 中出现该字段时会被覆盖。
+	decoded := plain{AfterShippedHours: 72}
+	if err := json.Unmarshal(data, &decoded); err != nil { // err 是 JSON 解码错误。
+		return err
+	}
+	*request = libraryTemplateReviewRequest(decoded)
+	return nil
+}
+
 // libraryTemplateAutomation 是模板发布后自动化配置 DTO。
 type libraryTemplateAutomation struct {
 	// PaidDelivery 是付款后自动发货。
@@ -176,6 +191,9 @@ type libraryTemplateRequest struct {
 	Specs libraryTemplateSpecs `json:"specs"`
 	// Automation 是发布后自动化配置。
 	Automation libraryTemplateAutomation `json:"automation"`
+	// ItemGroupID 是发布成功后把新商品写入的商品分组标识，空串表示不分组；
+	// 分组按账号隔离，发布预检时按目标账号校验归属。
+	ItemGroupID string `json:"item_group_id"`
 }
 
 // libraryTemplateResponse 是商品模板响应 DTO。
@@ -206,6 +224,8 @@ type libraryTemplateResponse struct {
 	Specs libraryTemplateSpecs `json:"specs"`
 	// Automation 是发布后自动化配置。
 	Automation libraryTemplateAutomation `json:"automation"`
+	// ItemGroupID 是发布成功后把新商品写入的商品分组标识，空串表示不分组。
+	ItemGroupID string `json:"item_group_id"`
 	// CreatedAt 是创建时间文本。
 	CreatedAt string `json:"created_at"`
 	// UpdatedAt 是最近更新时间文本。
@@ -273,7 +293,7 @@ func (req libraryTemplateRequest) toTemplate(userID, id int64) (libraryapp.Templ
 		PriceCents: priceCents, OriginalPriceCents: originalCents, Quantity: req.Quantity,
 		PostageMode: req.PostageMode, PostageCents: postageCents,
 		Category: itemapp.BatchPreviewCategory{CatID: req.Category.CatID, CatName: req.Category.CatName, ChannelCatID: req.Category.ChannelCatID, TBCatID: req.Category.TBCatID},
-		ImageIDs: req.ImageIDs, Specs: specs, Automation: req.Automation.toApplication(),
+		ImageIDs: req.ImageIDs, Specs: specs, Automation: req.Automation.toApplication(), ItemGroupID: req.ItemGroupID,
 	}, nil
 }
 
@@ -362,7 +382,7 @@ func newLibraryTemplateResponse(template libraryapp.Template) libraryTemplateRes
 		Price: centsDecimal(template.PriceCents), OriginalPrice: original, Quantity: template.Quantity,
 		PostageMode: template.PostageMode, Postage: centsDecimal(template.PostageCents),
 		Category: publishCategoryResponse{CatID: template.Category.CatID, CatName: template.Category.CatName, ChannelCatID: template.Category.ChannelCatID, TBCatID: template.Category.TBCatID},
-		ImageIDs: imageIDs, Specs: newLibraryTemplateSpecs(template.Specs), Automation: newLibraryTemplateAutomation(template.Automation),
+		ImageIDs: imageIDs, Specs: newLibraryTemplateSpecs(template.Specs), Automation: newLibraryTemplateAutomation(template.Automation), ItemGroupID: template.ItemGroupID,
 		CreatedAt: template.CreatedAt, UpdatedAt: template.UpdatedAt,
 	}
 }

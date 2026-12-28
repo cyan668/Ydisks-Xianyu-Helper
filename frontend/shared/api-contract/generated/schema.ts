@@ -4,6 +4,215 @@
  */
 
 export interface paths {
+    "/api/v1/chat/content-cooldown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取相同买家消息的独立冷却秒数 */
+        get: operations["getContentCooldown"];
+        /** 保存冷却秒数，零关闭新冷却但保留未知结果保护 */
+        put: operations["saveContentCooldown"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/content-cooldown/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页读取本人账号未知发送结果的重复消息保护 */
+        get: operations["listContentCooldownReviews"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/content-cooldown/reviews/{claim_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 用户核对平台后按版本解除未知保护，不补发旧消息 */
+        post: operations["resolveContentCooldownReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/reply-protection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取账号人工接管回复时长 */
+        get: operations["getReplyProtection"];
+        /** 保存人工接管分钟数，不立即暂停或启用账号 */
+        put: operations["saveReplyProtection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reply-rules/fallback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前用户的商品兜底回复规则 */
+        get: operations["listItemFallbacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reply-rules/fallback/{cookie_id}/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 保存独立商品兜底回复规则 */
+        put: operations["saveItemFallback"];
+        post?: never;
+        /** 删除商品兜底配置但保留已发生的投递保护 */
+        delete: operations["deleteItemFallback"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reply-rules/fallback-pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出商品兜底发送结果未知的人工核对摘要 */
+        get: operations["listItemFallbackPending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reply-rules/fallback-pending/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保存用户核对后的兜底发送结果，不自动重发旧消息 */
+        post: operations["resolveItemFallbackPending"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message-filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前用户的自动回复与浏览器通知过滤词 */
+        get: operations["listMessageFilters"];
+        put?: never;
+        /** 新增账号范围消息过滤词 */
+        post: operations["createMessageFilter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/message-filters/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更新当前用户过滤规则 */
+        put: operations["updateMessageFilter"];
+        post?: never;
+        /** 删除当前用户过滤规则 */
+        delete: operations["deleteMessageFilter"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/reply-pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取本人会话的人工接管状态 */
+        get: operations["getConversationReplyPause"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/reply-pause/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 以明确的旧状态版本恢复会话回复 */
+        post: operations["resumeConversationReply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/buyer-blocks/page": {
         parameters: {
             query?: never;
@@ -139,6 +348,75 @@ export interface paths {
         post?: never;
         /** 删除交易黑名单，不清除历史关单占用 */
         delete: operations["deleteBuyerBlock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前用户的外部 API 访问令牌 */
+        get: operations["getApiV1AccessTokens"];
+        put?: never;
+        /** 签发外部 API 访问令牌（明文只返回一次） */
+        post: operations["postApiV1AccessTokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 撤销当前用户拥有的外部 API 访问令牌 */
+        delete: operations["deleteApiV1AccessTokensBytoken_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-tokens/{token_id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取令牌最近 200 条写请求审计（保留 30 天） */
+        get: operations["getApiV1AccessTokensBytoken_idAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/token-info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 外部令牌读取自身前缀、权限和写预算 */
+        get: operations["getApiV1TokenInfo"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -321,6 +599,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/accounts/{cid}/credential-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * postApiV1AccountsBycidCredentialVerification
+         * @description 定时续期被闲鱼要求安全验证后，为账号所有者创建人工验证会话；返回的 session_id 沿用扫码登录的状态轮询与完成验证接口。没有待验证登记时返回 409（verification_expired），前端应回退到重新扫码授权。
+         */
+        post: operations["postApiV1AccountsBycidCredentialVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/accounts/{cid}/remark": {
         parameters: {
             query?: never;
@@ -382,6 +680,76 @@ export interface paths {
         /** getApiV1AccountsDetails */
         get: operations["getApiV1AccountsDetails"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-proxies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** getApiV1AccountProxies */
+        get: operations["getApiV1AccountProxies"];
+        put?: never;
+        /** postApiV1AccountProxies */
+        post: operations["postApiV1AccountProxies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-proxies/{proxy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** putApiV1AccountProxiesByproxy_id */
+        put: operations["putApiV1AccountProxiesByproxy_id"];
+        post?: never;
+        /** deleteApiV1AccountProxiesByproxy_id */
+        delete: operations["deleteApiV1AccountProxiesByproxy_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account-proxies/{proxy_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** postApiV1AccountProxiesByproxy_idTest */
+        post: operations["postApiV1AccountProxiesByproxy_idTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/accounts/proxy-assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** putApiV1AccountsProxyAssignment */
+        put: operations["putApiV1AccountsProxyAssignment"];
         post?: never;
         delete?: never;
         options?: never;
@@ -950,6 +1318,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/library-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** postApiV1ChatLibraryImages */
+        post: operations["postApiV1ChatLibraryImages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat/quick-replies": {
         parameters: {
             query?: never;
@@ -996,6 +1381,23 @@ export interface paths {
         get: operations["getApiV1ChatBuyerNotesBybuyer_id"];
         /** putApiV1ChatBuyerNotesBybuyer_id */
         put: operations["putApiV1ChatBuyerNotesBybuyer_id"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chat/manual-takeover/{cookie_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更新单账号人工介入暂停设置（不允许修改账号凭据） */
+        put: operations["putApiV1ChatManualTakeoverBycookie_id"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1160,6 +1562,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出商品列表
+         * @description 导出当前用户本地商品列表为 CSV（UTF-8 BOM，中文表头：账号、商品ID、标题、价格、类目、多规格、多数量发货、描述）。cookie_id 可选，指定时只导出该账号且必须属于当前用户；已删除的商品不导出。只读本地数据库，不请求平台；响应禁止缓存。
+         */
+        get: operations["getApiV1ItemsExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{cookie_id}": {
         parameters: {
             query?: never;
@@ -1171,6 +1593,45 @@ export interface paths {
         put?: never;
         /** postApiV1ItemsBycookie_id */
         post: operations["postApiV1ItemsBycookie_id"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{cookie_id}/{item_id}/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 将当前用户拥有的闲鱼商品下架（不删除商品） */
+        post: operations["postApiV1ItemsBycookie_idByitem_idUnpublish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{cookie_id}/{item_id}/stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取当前用户闲鱼商品的库存（单规格数量或多规格各行库存，一次平台请求） */
+        get: operations["getApiV1ItemsBycookie_idByitem_idStock"];
+        /**
+         * 修改当前用户闲鱼商品的库存（先读最新详情再提交，两次平台请求，失败不重试）
+         * @description 单规格提交 quantity（1 到 999999）与 expected_quantity；多规格提交全部规格行 skus （每行 key、quantity 0 到 999999、expected_quantity，且至少一行大于 0）。 expected_quantity 与平台当前库存不一致时返回 409 item_stock_changed 且不提交。
+         *
+         */
+        put: operations["putApiV1ItemsBycookie_idByitem_idStock"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1207,6 +1668,40 @@ export interface paths {
         get: operations["getApiV1ItemsBycookie_idByitem_idAiSettings"];
         /** 保存商品级 AI 客服配置 */
         put: operations["putApiV1ItemsBycookie_idByitem_idAiSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{cookie_id}/{item_id}/group": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 把单个商品移入指定分组，group_id 为空表示移出全部分组 */
+        put: operations["putApiV1ItemsBycookie_idByitem_idGroup"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/group/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 把多个商品（可跨账号）批量移入指定分组，group_id 为空表示批量移出全部分组 */
+        put: operations["putApiV1ItemsGroupBatch"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1422,6 +1917,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/product-template-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 上传 Excel 表格与可选图片压缩包，预检导入商品模板 */
+        post: operations["postApiV1LibraryProductTemplateImports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/product-template-imports/{import_id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 继续导入预检通过的行，返回导入进度 */
+        post: operations["postApiV1LibraryProductTemplateImportsByimport_idCommit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/product-template-imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 取消导入并删除暂存，已创建的模板保留 */
+        delete: operations["deleteApiV1LibraryProductTemplateImportsByimport_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/publish-batches": {
         parameters: {
             query?: never;
@@ -1632,6 +2178,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/notifications/feishu-app/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 开始飞书应用扫码绑定 */
+        post: operations["postApiV1NotificationsFeishuAppQr"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/feishu-app/qr/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询飞书应用扫码绑定状态 */
+        get: operations["getApiV1NotificationsFeishuAppQrStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/channels/{channel_id}/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 整体替换通知渠道绑定的账号集合
+         * @description 渠道侧绑定入口：account_ids 中的账号绑定到该渠道，其余账号解绑，空数组表示全部解绑；与账号管理里的“通知渠道绑定”读写同一份数据。渠道与账号必须属于当前用户，写入在一个事务内完成。
+         */
+        put: operations["putApiV1NotificationsChannelsAccounts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications/messages": {
         parameters: {
             query?: never;
@@ -1768,6 +2368,70 @@ export interface paths {
         /** postApiV1OrdersByorder_idRefresh */
         post: operations["postApiV1OrdersByorder_idRefresh"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{order_id}/adjust-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 未付款订单改价
+         * @description 仅当前用户名下、本地状态为未付款（processing）的订单可改价；每次调用最多对应一次平台改价请求，不自动重试。
+         */
+        post: operations["postApiV1OrdersByorder_idAdjustPrice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{order_id}/review-gift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 补发评价赠品
+         * @description 评价系统卡片漏收时，按用户确认为已完成或系统已发货的订单执行一次“评价后发送赠品”规则。与评价卡片共用防重，同一订单同一规则最多发送一次；不请求平台接口，赠品通过订单所属账号的聊天连接发送。409 表示已发送、正在发送、等待自动重试或订单/账号不满足条件；422 表示没有启用的评价赠品规则。
+         */
+        post: operations["postApiV1OrdersByorder_idReviewGift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{order_id}/ownership-approval": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 确认错绑订单改挂到真实卖家账号
+         * @description 只记录确认，不请求平台；目标账号下次一键同步、平台已售列表确认这笔订单属于它时才执行迁移。迁移保留已发货标记，不会重复自动发货。重复确认覆盖旧确认。
+         */
+        post: operations["postApiV1OrdersByorder_idOwnershipApproval"];
+        /**
+         * 撤销错绑订单的改挂确认
+         * @description 没有确认时幂等成功。
+         */
+        delete: operations["deleteApiV1OrdersByorder_idOwnershipApproval"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2052,6 +2716,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-replies/{cookie_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** getApiV1AgentRepliesBycookie_id */
+        get: operations["getApiV1AgentRepliesBycookie_id"];
+        /** putApiV1AgentRepliesBycookie_id */
+        put: operations["putApiV1AgentRepliesBycookie_id"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-replies/{cookie_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** postApiV1AgentRepliesBycookie_idTest */
+        post: operations["postApiV1AgentRepliesBycookie_idTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/item-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出当前用户的全部商品分组（含跨账号成员） */
+        get: operations["getApiV1ItemGroups"];
+        put?: never;
+        /** 新建商品分组 */
+        post: operations["postApiV1ItemGroups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/item-groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 全量更新商品分组的 Agent 配置 */
+        put: operations["putApiV1ItemGroupsBygroup_id"];
+        post?: never;
+        /** 删除商品分组及其成员关系 */
+        delete: operations["deleteApiV1ItemGroupsBygroup_id"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/item-groups/{group_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 只修改分组名称，不触碰该组 Agent 配置与成员 */
+        put: operations["putApiV1ItemGroupsBygroup_idName"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reply-rules/greetings": {
         parameters: {
             query?: never;
@@ -2312,6 +3064,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/network-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** getApiV1SettingsNetworkAccess */
+        get: operations["getApiV1SettingsNetworkAccess"];
+        /** putApiV1SettingsNetworkAccess */
+        put: operations["putApiV1SettingsNetworkAccess"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/system": {
         parameters: {
             query?: never;
@@ -2420,6 +3190,78 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ContentCooldownSettings: {
+            seconds: number;
+        };
+        ItemFallbackWrite: {
+            enabled: boolean;
+            reply_content: string;
+        };
+        ItemFallback: {
+            cookie_id: string;
+            item_id: string;
+            enabled: boolean;
+            reply_content: string;
+        };
+        ItemFallbackList: components["schemas"]["ItemFallback"][];
+        ItemFallbackPending: {
+            id: number;
+            cookie_id: string;
+            chat_id: string;
+            item_id: string;
+            segments_sent: number;
+            segment_count: number;
+            template_changed: boolean;
+        };
+        ItemFallbackPendingList: components["schemas"]["ItemFallbackPending"][];
+        ItemFallbackPendingResolve: {
+            /** @description false 仅允许新消息续发未确认段，不会立即重发旧消息 */
+            confirmed_sent: boolean;
+        };
+        MessageFilterWrite: {
+            cookie_id: string;
+            keyword: string;
+            /** @enum {string} */
+            action: "skip_reply" | "skip_notify";
+            enabled: boolean;
+        };
+        MessageFilter: {
+            id: number;
+            cookie_id: string;
+            keyword: string;
+            /** @enum {string} */
+            action: "skip_reply" | "skip_notify";
+            enabled: boolean;
+        };
+        MessageFilterList: components["schemas"]["MessageFilter"][];
+        ContentCooldownWrite: {
+            account_id: string;
+            seconds: number;
+        };
+        ContentCooldownReview: {
+            id: number;
+            version: number;
+            chat_id: string;
+            message_key: string;
+            /** @description 本地接纳消息的 Unix 毫秒 */
+            claimed_at: number;
+        };
+        ContentCooldownReviewPage: {
+            items: components["schemas"]["ContentCooldownReview"][];
+            total: number;
+            limit: number;
+            offset: number;
+        };
+        ContentCooldownResolve: {
+            account_id: string;
+            expected_version: number;
+            /** @constant */
+            confirmed: true;
+        };
+        ContentCooldownResolved: {
+            /** @constant */
+            resolved: true;
+        };
         BuyerBlockPageResponse: {
             data: components["schemas"]["BuyerBlockResponse"][];
             total: number;
@@ -2506,6 +3348,83 @@ export interface components {
             success: boolean;
             data: components["schemas"]["DeliveryTemplate"][];
         };
+        AccountProxyCheck: {
+            ok: boolean;
+            ip: string;
+            latency_ms: number;
+            error: string;
+            /** @description 最近一次检测的 Unix 秒；0 表示从未检测。 */
+            checked_at: number;
+        };
+        /** @description 账号代理；永远不包含密码，只用 has_password 表示是否已保存。 */
+        AccountProxy: {
+            id: number;
+            name: string;
+            /** @enum {string} */
+            scheme: "http" | "https" | "socks5";
+            host: string;
+            port: number;
+            username: string;
+            has_password: boolean;
+            account_count: number;
+            account_ids: string[];
+            last_check: components["schemas"]["AccountProxyCheck"];
+        };
+        AccountProxyRequest: {
+            name: string;
+            /** @enum {string} */
+            scheme: "http" | "https" | "socks5";
+            host: string;
+            port: number;
+            username?: string;
+            /** @description 省略表示保持原密码不变。 */
+            password?: string;
+            /** @description 为 true 时清空已保存的密码。 */
+            clear_password?: boolean;
+        };
+        AccountProxyCreateRequest: components["schemas"]["AccountProxyRequest"] & {
+            /** @description 创建后立即转入该代理的账号。 */
+            account_ids?: string[];
+        };
+        AccountProxyRestartFailure: {
+            account_id: string;
+            message: string;
+        };
+        AccountProxyListResponse: {
+            success: boolean;
+            data: components["schemas"]["AccountProxy"][];
+        };
+        AccountProxyMutationResponse: {
+            success: boolean;
+            data: components["schemas"]["AccountProxy"];
+            affected_account_ids: string[];
+            restart_failures: components["schemas"]["AccountProxyRestartFailure"][];
+            /** @description 变更已保存但出站路由刷新失败；受影响账号已暂停出站，后台会自动重试。 */
+            routes_pending: boolean;
+        };
+        AccountProxyDeleteResponse: {
+            success: boolean;
+        };
+        AccountProxyTestResponse: {
+            success: boolean;
+            data: components["schemas"]["AccountProxy"];
+        };
+        AccountProxyAssignmentRequest: {
+            account_ids: string[];
+            /** @description 目标代理；null 表示转回直连。 */
+            proxy_id?: number | null;
+        };
+        AccountProxyAssignmentResponse: {
+            success: boolean;
+            affected_account_ids: string[];
+            restart_failures: components["schemas"]["AccountProxyRestartFailure"][];
+            /** @description 变更已保存但出站路由刷新失败；受影响账号已暂停出站，后台会自动重试。 */
+            routes_pending: boolean;
+        };
+        QRLoginGenerateRequest: {
+            /** @description 扫码所在的代理标签页；0 表示直连，省略表示不改变账号现有代理绑定。 */
+            proxy_id?: number;
+        };
         DeliveryTemplateResponse: components["schemas"]["DeliveryTemplate"];
         DeliveryTemplateMutationResponse: {
             success: boolean;
@@ -2535,6 +3454,7 @@ export interface components {
             action_cursor: number;
             sent_count: number;
             updated_at: string;
+            rule_deleted: boolean;
         };
         DeferredAutomationIssue: {
             id: number;
@@ -2577,8 +3497,10 @@ export interface components {
             card_id: number;
             delivery_count: number;
         };
+        /** @description 变量键用 key 或 variable_key 给出（后者与读取接口一致），同时给出时必须相同。 */
         AutomationTemplateBindingRequest: {
-            key: string;
+            key?: string;
+            variable_key?: string;
             card_id: number;
             delivery_count: number;
         };
@@ -2668,7 +3590,9 @@ export interface components {
             enabled: boolean;
             reply_content: string;
             reply_image_url?: string;
-            reply_once: boolean;
+            /** @description 图片库图片主键；与 reply_image_url 互斥，0 或省略表示未使用图片库 */
+            reply_library_image_id?: number;
+            reply_once?: boolean;
         };
         AccountTaskSettingsResponse: {
             account_id: string;
@@ -2676,6 +3600,8 @@ export interface components {
             rate_content: string;
             auto_polish_enabled: boolean;
             polish_time: string;
+            /** @description 买家确认收货后自动向买家索要小红花（每单一次） */
+            auto_flower_enabled: boolean;
             last_rate_scan_at: number;
             last_polish_date: string;
             last_polish_at: number;
@@ -2686,13 +3612,15 @@ export interface components {
             rate_content: string;
             auto_polish_enabled: boolean;
             polish_time: string;
+            /** @description 买家确认收货后自动向买家索要小红花；省略时保留当前值 */
+            auto_flower_enabled?: boolean;
             last_rate_scan_at?: number;
             last_polish_date?: string;
             last_polish_at?: number;
         };
         AccountTaskRunRequest: {
             /** @enum {string} */
-            task_type: "auto_rate" | "auto_polish";
+            task_type: "auto_rate" | "auto_polish" | "auto_flower";
         };
         AccountTaskRunResponse: {
             id: number;
@@ -2714,7 +3642,7 @@ export interface components {
         };
         AccountTaskSummaryResponse: {
             /** @enum {string} */
-            task_type: "auto_rate" | "auto_polish";
+            task_type: "auto_rate" | "auto_polish" | "auto_flower";
             found: number;
             success: number;
             failed: number;
@@ -2772,6 +3700,10 @@ export interface components {
             item_ids: string[];
             type: string;
             image_url: string;
+            /** @description 图片库图片主键；与 image_url 互斥，0 或省略表示未使用图片库 */
+            library_image_id?: number;
+            /** @description 命中本规则时是否通知人工客服并让会话进入人工介入暂停窗口；旧数据缺省为 false */
+            notify_manual?: boolean;
         };
         KeywordTypedListResponse: components["schemas"]["KeywordTypedResponse"][];
         KeywordCreateRequest: {
@@ -2792,17 +3724,164 @@ export interface components {
             item_ids: string[];
             type: string;
             image_url: string;
+            /** @description 图片库图片主键；与 image_url 互斥，0 或省略表示未使用图片库 */
+            library_image_id?: number;
+            /**
+             * @description 命中本规则时通知人工客服（通知类别 chat_manual_requested），并让会话进入人工介入暂停窗口；省略视为 false
+             * @default false
+             */
+            notify_manual: boolean;
         };
         DefaultReplyMapResponse: {
             [key: string]: components["schemas"]["DefaultReplyResponse"];
         };
         DefaultReplyListResponse: components["schemas"]["DefaultReplyResponse"][] | null;
+        /** @description 访问令牌写入命令；令牌明文只在请求中出现，响应只返回 token_configured。 */
+        AgentReplyTokenCommand: {
+            /** @enum {string} */
+            action?: "retain" | "replace" | "clear";
+            value?: string;
+        };
+        AgentReplySettingsRequest: {
+            enabled: boolean;
+            endpoint_url: string;
+            request_timeout_seconds?: number;
+            max_session_seconds?: number;
+            /** @description 是否在 message 事件中携带买家在当前商品下的本地订单阶段；省略时保留已保存的值。 */
+            order_context_enabled?: boolean;
+            /**
+             * @description 回复协议：v1 为项目自定义的 Agent 协议；openai、anthropic 直接调用大模型接口；dify、fastgpt 调用 Dify / FastGPT 工作流 Agent 平台（endpoint_url 为用户自定义的平台地址，令牌为应用 API Key，会话记忆由平台维护）。省略时保留已保存的值（新账号为 v1）。
+             * @enum {string}
+             */
+            protocol?: "v1" | "openai" | "anthropic" | "dify" | "fastgpt";
+            /** @description openai/anthropic 协议使用的模型标识；省略时保留已保存的值，v1 协议忽略。 */
+            model?: string;
+            /** @description openai/anthropic 协议使用的系统提示词，为空使用内置客服提示词；省略时保留已保存的值，v1 协议忽略。 */
+            system_prompt?: string;
+            token?: components["schemas"]["AgentReplyTokenCommand"];
+        };
+        AgentReplySettingsResponse: {
+            cookie_id: string;
+            enabled: boolean;
+            endpoint_url: string;
+            token_configured: boolean;
+            request_timeout_seconds: number;
+            max_session_seconds: number;
+            order_context_enabled: boolean;
+            /** @enum {string} */
+            protocol: "v1" | "openai" | "anthropic" | "dify" | "fastgpt";
+            model: string;
+            system_prompt: string;
+        };
+        AgentReplyTestRequest: {
+            endpoint_url: string;
+            request_timeout_seconds?: number;
+            /**
+             * @description 待测试的协议；省略按 v1 处理。
+             * @enum {string}
+             */
+            protocol?: "v1" | "openai" | "anthropic" | "dify" | "fastgpt";
+            /** @description openai/anthropic 协议待测试的模型标识。 */
+            model?: string;
+            token?: components["schemas"]["AgentReplyTokenCommand"];
+        };
+        AgentReplyTestResponse: {
+            /** @enum {string} */
+            status: "ok" | "http_error" | "invalid_response" | "unreachable";
+            status_code: number;
+            /** Format: int64 */
+            duration_ms: number;
+            handled: boolean;
+            working: boolean;
+            reply_count: number;
+        };
+        /** @description 创建或全量更新商品分组（不属于任何账号，成员可跨账号）；命中分组且分组已配置 Agent（启用且地址非空）时使用该组配置，分组未配置时回退商品所属账号的账号级 Agent 配置。令牌明文只在请求中出现，响应只返回 token_configured。 */
+        ItemGroupRequest: {
+            /** @description 分组展示名称。 */
+            name: string;
+            enabled: boolean;
+            endpoint_url: string;
+            request_timeout_seconds?: number;
+            max_session_seconds?: number;
+            /** @description 是否在 message 事件中携带买家在当前商品下的本地订单阶段。 */
+            order_context_enabled?: boolean;
+            /**
+             * @description 回复协议，语义与账号级 Agent 配置一致；省略按 v1 处理。
+             * @enum {string}
+             */
+            protocol?: "v1" | "openai" | "anthropic" | "dify" | "fastgpt";
+            /** @description openai/anthropic 协议使用的模型标识，v1 协议忽略。 */
+            model?: string;
+            /** @description openai/anthropic 协议使用的系统提示词，为空使用内置客服提示词，v1 协议忽略。 */
+            system_prompt?: string;
+            /**
+             * @description 访问令牌写入命令；省略按 retain 处理。
+             * @enum {string}
+             */
+            token_action?: "retain" | "replace" | "clear";
+            /** @description token_action 为 replace 时的新令牌明文。 */
+            token?: string;
+        };
+        ItemGroupResponse: {
+            id: string;
+            name: string;
+            enabled: boolean;
+            endpoint_url: string;
+            token_configured: boolean;
+            request_timeout_seconds: number;
+            max_session_seconds: number;
+            order_context_enabled: boolean;
+            /** @enum {string} */
+            protocol: "v1" | "openai" | "anthropic" | "dify" | "fastgpt";
+            model: string;
+            system_prompt: string;
+            /** @description 分组成员商品列表（可跨账号），按 cookie_id、item_id 排序；没有成员时为空数组。 */
+            items: components["schemas"]["ItemGroupMember"][];
+        };
+        /** @description 分组成员商品的完整标识。 */
+        ItemGroupMember: {
+            /** @description 成员商品所属账号。 */
+            cookie_id: string;
+            /** @description 成员商品标识。 */
+            item_id: string;
+        };
+        ItemGroupListResponse: components["schemas"]["ItemGroupResponse"][] | null;
+        /** @description 单商品改组；每个账号的每个商品至多属于一个分组，移入新分组会自动离开原分组。 */
+        ItemGroupAssignRequest: {
+            /** @description 目标分组标识；空串或省略表示把商品移出全部分组（未分组）。 */
+            group_id?: string;
+        };
+        ItemGroupAssignResponse: {
+            success: boolean;
+            /** @description 商品改组后所属的分组标识，未分组时为空串。 */
+            group_id: string;
+        };
+        /** @description 批量改组；成员可跨账号，全部商品原子移入目标分组，移入新分组会自动离开原分组；任一商品所属账号不归当前用户时整批拒绝。 */
+        ItemGroupBatchAssignRequest: {
+            /** @description 目标分组标识；空串或省略表示把这些商品批量移出全部分组（未分组）。 */
+            group_id?: string;
+            items: components["schemas"]["ItemGroupMember"][];
+        };
+        ItemGroupBatchAssignResponse: {
+            success: boolean;
+            /** @description 这些商品改组后所属的分组标识，未分组时为空串。 */
+            group_id: string;
+            /** @description 本次实际改组的商品数量（去重后）。 */
+            item_count: number;
+        };
+        /** @description 只改分组名称，不携带 Agent 配置；改名不触碰该组 Agent 配置与成员。 */
+        ItemGroupRenameRequest: {
+            /** @description 新的分组名称。 */
+            name: string;
+        };
         ItemGreetingRequest: {
             cookie_id?: string;
             name?: string;
             enabled: boolean;
             reply_content: string;
             reply_image_url?: string;
+            /** @description 图片库图片主键；与 reply_image_url 互斥，0 或省略表示未使用图片库 */
+            reply_library_image_id?: number;
             item_ids: string[];
         };
         ItemGreetingResponse: {
@@ -2812,6 +3891,8 @@ export interface components {
             enabled: boolean;
             reply_content: string;
             reply_image_url: string;
+            /** @description 图片库图片主键；与 reply_image_url 互斥，0 或省略表示未使用图片库 */
+            reply_library_image_id?: number;
             item_ids: string[];
         };
         ItemGreetingListResponse: components["schemas"]["ItemGreetingResponse"][];
@@ -2831,6 +3912,8 @@ export interface components {
             custom_prompts: string;
             /** @enum {string} */
             ai_mode: "bargain_only" | "full_service";
+            order_context_enabled: boolean;
+            handoff_enabled: boolean;
         };
         AIReplySettingsUpdateRequest: {
             ai_enabled: boolean;
@@ -2841,6 +3924,10 @@ export interface components {
             custom_prompts: string;
             /** @enum {string} */
             ai_mode?: "bargain_only" | "full_service";
+            /** @description 是否向 AI 提供买家在当前商品下的本地订单阶段；省略时保留已保存的值。 */
+            order_context_enabled?: boolean;
+            /** @description AI 判断需要人工时是否发送“买家请求人工客服”通知并让会话进入人工介入暂停；省略时保留已保存的值。 */
+            handoff_enabled?: boolean;
         };
         AIReplySettingsMapResponse: {
             [key: string]: components["schemas"]["AIReplySettingsResponse"];
@@ -2895,7 +3982,11 @@ export interface components {
             price: string;
             original_price: string;
             quantity: number;
-            postage_mode: string;
+            /**
+             * @description 省略或为空按 free 处理；服务端也接受批量铺货使用的同义写法（如 包邮、free_shipping）
+             * @enum {string}
+             */
+            postage_mode: "free" | "distance" | "fixed" | "none";
             postage: string;
             location?: string;
             /** @description 可选的闲鱼类目主键 */
@@ -2980,6 +4071,8 @@ export interface components {
         CategoryRecommendationResponse: {
             success: boolean;
             category: components["schemas"]["PublishCategoryResponse"];
+            /** @description 按推荐优先级排序的候选类目，首项即 category；旧后端可能缺失。 */
+            candidates?: components["schemas"]["PublishCategoryResponse"][];
         };
         CategoryRecommendationRequest: {
             cookie_id: string;
@@ -3027,12 +4120,16 @@ export interface components {
             /** @description 编辑 data 卡库存时打开弹窗所见的库存快照；提交后服务端仅在当前库存仍与之相同时覆盖，否则返回 409。 */
             expected_data_content?: string;
             image_url?: string;
+            /** @description 图片库图片主键；与 image_url 互斥，0 或省略表示未使用图片库 */
+            library_image_id?: number;
             description?: string;
             enabled?: boolean;
             delay_seconds?: number;
             is_multi_spec?: boolean;
             spec_name?: string;
             spec_value?: string;
+            /** @description 单位成本（元，0 到 10000000、最多两位小数）；空字符串表示 0，省略时更新保留原值、创建为 0。只计入 data 与 API 卡密的售出成本。 */
+            unit_cost?: string;
         };
         CardAppendRequest: {
             content: string;
@@ -3102,6 +4199,8 @@ export interface components {
             text_content: string;
             data_content: string;
             image_url: string;
+            /** @description 图片库图片主键；与 image_url 互斥，0 或省略表示未使用图片库 */
+            library_image_id?: number;
             description: string;
             enabled: boolean;
             delay_seconds: number;
@@ -3111,6 +4210,8 @@ export interface components {
             user_id?: number;
             /** @description 该卡密组已确认售出的记录数。 */
             sold_count?: number;
+            /** @description 单位成本（元，两位小数文本），未设置时为 0.00。 */
+            unit_cost?: string;
         };
         APICardConfigMutation: {
             /** Format: uri */
@@ -3219,6 +4320,35 @@ export interface components {
             is_multi_spec: boolean;
             multi_quantity_delivery: boolean;
         };
+        /** @description 扫码添加飞书机器人时提交的渠道表单，与链接添加共用名称、通知内容和启用状态。 */
+        FeishuAppBindingStartRequest: {
+            /** @description 渠道名称；省略或空白时使用默认名称。 */
+            name?: string;
+            /** @description 订阅的事件类型 JSON 数组文本，格式与通知渠道保存接口一致；空字符串或省略表示接收全部事件。 */
+            event_types?: string;
+            /**
+             * @description 绑定成功后渠道是否启用；省略时按 true 处理。
+             * @default true
+             */
+            enabled: boolean;
+            /** @description 绑定成功后渠道应绑定的账号标识；省略表示不改动现有绑定，空数组表示不绑定任何账号。 */
+            account_ids?: string[];
+        };
+        FeishuAppBindingStartResponse: {
+            session_id: string;
+            /** @description 可直接展示的飞书扫码绑定二维码 PNG data URL。 */
+            qr_code_url: string;
+            expires_in: number;
+        };
+        FeishuAppBindingStatusResponse: {
+            /**
+             * @description 扫码绑定的当前阶段；success 时附带已创建或更新的通知渠道 ID。
+             * @enum {string}
+             */
+            status: "waiting" | "success" | "expired" | "error";
+            message?: string;
+            channel_id?: number;
+        };
         NotificationChannelResponse: {
             id: number;
             name: string;
@@ -3251,6 +4381,10 @@ export interface components {
             email_recipient?: string;
             event_types?: string;
             enabled?: boolean;
+        };
+        NotificationChannelAccountsRequest: {
+            /** @description 该渠道应绑定的全部账号标识；空数组表示全部解绑。 */
+            account_ids: string[];
         };
         NotificationBindingRequest: {
             channel_ids?: number[];
@@ -3325,6 +4459,24 @@ export interface components {
             auto_confirm: boolean;
             auto_consign: boolean;
             auto_bargain: boolean;
+            /** @description 商品售出后是否通过网页端编辑接口自动重新上架；默认关闭，不支持网页端编辑的类目不会上架。 */
+            auto_relist: boolean;
+            /**
+             * @description 确认发货携带凭证的模式：delivery 卡密/模板全文，fixed 固定文字，none 不携带。
+             * @enum {string}
+             */
+            consign_proof_mode: "delivery" | "fixed" | "none";
+            /** @description 固定文字模式下提交给平台的用户自填文字。 */
+            consign_proof_text: string;
+            /** @description 人工回复买家后，该会话暂停自动回复的分钟数；0 表示关闭。 */
+            manual_takeover_minutes: number;
+            /**
+             * @description 人工介入暂停范围：ai 只暂停外部 Agent 与 AI 回复，all 暂停全部自动回复。
+             * @enum {string}
+             */
+            manual_takeover_scope: "ai" | "all";
+            /** @description 买家分段消息的合并等待秒数：买家最后一条消息之后安静这么久才开始生成 AI/Agent 回复，期间收到的消息会合并成一次请求。 */
+            reply_merge_seconds: number;
             remark: string;
             pause_duration: number;
             paused_until: number;
@@ -3340,6 +4492,7 @@ export interface components {
             rate_content: string;
             auto_polish_enabled: boolean;
             polish_time: string;
+            auto_flower_enabled: boolean;
             last_rate_scan_at: number;
             last_polish_date: string;
             last_polish_at: number;
@@ -3354,6 +4507,24 @@ export interface components {
             auto_confirm?: boolean;
             auto_consign?: boolean;
             auto_bargain?: boolean;
+            /** @description 商品售出后是否通过网页端编辑接口自动重新上架；默认关闭，不支持网页端编辑的类目不会上架。 */
+            auto_relist?: boolean;
+            /**
+             * @description 确认发货携带凭证的模式；省略时保持原值。
+             * @enum {string}
+             */
+            consign_proof_mode?: "delivery" | "fixed" | "none";
+            /** @description 固定文字模式的凭证文本；省略时保持原值，选择 fixed 时最终值不能为空。 */
+            consign_proof_text?: string;
+            /** @description 人工回复后会话暂停自动回复的分钟数（0 关闭）；省略时保持原值。 */
+            manual_takeover_minutes?: number;
+            /**
+             * @description 人工介入暂停范围（ai 只暂停 Agent 与 AI，all 暂停全部自动回复）；省略时保持原值。
+             * @enum {string}
+             */
+            manual_takeover_scope?: "ai" | "all";
+            /** @description 买家分段消息的合并等待秒数（1–10）；省略时保持原值。 */
+            reply_merge_seconds?: number;
             pause_duration?: number;
             username?: string;
             login_password?: string;
@@ -3414,6 +4585,12 @@ export interface components {
             failures: number;
             /** Format: date-time */
             updated_at: string;
+            /** @description 定时续期被平台要求安全验证且尚未完成；管理页据此展示“完成安全验证”入口。 */
+            verification_pending?: boolean;
+        };
+        CredentialVerificationResponse: {
+            success: boolean;
+            session_id: string;
         };
         RuntimeStatusMap: {
             [key: string]: components["schemas"]["RuntimeStatus"];
@@ -3421,6 +4598,11 @@ export interface components {
         AIModelsRequest: {
             base_url: string;
             api_key?: string;
+            /**
+             * @description 模型协议；省略时使用系统设置 ai_api_protocol（默认 openai）。
+             * @enum {string}
+             */
+            protocol?: "openai" | "anthropic";
         };
         AIModelsResponse: {
             models: string[];
@@ -3429,6 +4611,11 @@ export interface components {
             base_url: string;
             api_key?: string;
             model?: string;
+            /**
+             * @description 模型协议；省略时使用系统设置 ai_api_protocol（默认 openai）。
+             * @enum {string}
+             */
+            protocol?: "openai" | "anthropic";
         };
         AIConnectionTestResponse: {
             success: boolean;
@@ -3450,6 +4637,15 @@ export interface components {
                 [key: string]: components["schemas"]["SecretSettingChange"];
             };
         };
+        NetworkAccessResponse: {
+            configurable: boolean;
+            allow_lan_access: boolean;
+            listen_addr: string;
+            restart_required: boolean;
+        };
+        NetworkAccessUpdateRequest: {
+            allow_lan_access: boolean;
+        };
         SystemSettingSingleUpdateRequest: {
             value: string;
             /** @enum {string} */
@@ -3457,6 +4653,15 @@ export interface components {
         };
         SystemSettingsResponse: {
             [key: string]: string | number | boolean;
+        };
+        ReplyProtection: {
+            manual_pause_minutes: number;
+        };
+        ReplyPauseState: {
+            version: number;
+            /** @description 人工接管截止的 Unix 毫秒 */
+            paused_until: number;
+            paused: boolean;
         };
         ChatSession: {
             account_id: string;
@@ -3528,13 +4733,20 @@ export interface components {
             type: "ready";
             at: number;
         };
+        ChatPongEvent: {
+            /** @enum {string} */
+            type: "pong";
+            at: number;
+        };
         ChatEvent: {
             /** @enum {string} */
             type: "message.created" | "message.updated";
             message?: components["schemas"]["ChatMessage"];
             session?: components["schemas"]["ChatSession"];
+            /** @description 只控制新消息浏览器通知，不影响聊天广播与未读状态 */
+            skip_notification?: boolean;
         };
-        ChatWebSocketEvent: components["schemas"]["ChatReadyEvent"] | components["schemas"]["ChatEvent"];
+        ChatWebSocketEvent: components["schemas"]["ChatReadyEvent"] | components["schemas"]["ChatPongEvent"] | components["schemas"]["ChatEvent"];
         ChatMessageRequest: {
             account_id: string;
             chat_id: string;
@@ -3578,15 +4790,31 @@ export interface components {
         ChatQuickReply: {
             id: number;
             account_id: string;
+            /** @description 文字快捷回复正文；图片快捷回复为空字符串 */
             content: string;
+            /** @description 图片快捷回复引用的图片库图片主键；0 或省略表示文字快捷回复 */
+            library_image_id?: number;
             created_at: number;
         };
         ChatQuickReplyList: {
             quick_replies: components["schemas"]["ChatQuickReply"][];
         };
+        /** @description 文字快捷回复提供 content；图片快捷回复提供 library_image_id 且 content 必须为空，两者二选一 */
         ChatQuickReplyCreateRequest: {
             account_id: string;
-            content: string;
+            content?: string;
+            library_image_id?: number;
+        };
+        /** @description 发送当前用户图片库中的图片；图片字节由服务端按发送账号所有者读取，并走与手动上传相同的上传和真实宽高链路 */
+        ChatLibraryImageSendRequest: {
+            account_id: string;
+            chat_id: string;
+            peer_user_id: string;
+            library_image_id: number;
+            peer_name?: string;
+            peer_avatar_url?: string;
+            item_id?: string;
+            item_title?: string;
         };
         ChatBuyerNote: {
             account_id: string;
@@ -3621,6 +4849,34 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at?: string;
+            ownership_approval?: components["schemas"]["OrderOwnershipApproval"];
+        };
+        /** @description 待执行的错绑订单改挂确认；只在订单详情中返回。 */
+        OrderOwnershipApproval: {
+            order_id: string;
+            /** @description 用户确认的真实卖家账号 */
+            target_cookie_id: string;
+            /** @description 确认时间，Unix 秒 */
+            approved_at: number;
+        };
+        OrderOwnershipApprovalRequest: {
+            target_cookie_id: string;
+        };
+        OrderOwnershipApprovalResponse: {
+            success: boolean;
+            data: components["schemas"]["OrderOwnershipApproval"];
+        };
+        OrderReviewGiftResponse: {
+            success: boolean;
+            data: {
+                /**
+                 * @description sent 表示已发送；queued 表示动作带延迟，已进入延迟队列
+                 * @enum {string}
+                 */
+                status: "sent" | "queued";
+                /** @description 本次开始执行的评价赠品规则数量 */
+                started_rules: number;
+            };
         };
         OrderListResponse: {
             success: boolean;
@@ -3720,10 +4976,25 @@ export interface components {
             /** @enum {string} */
             status: "cancelled";
         };
+        AdjustOrderPriceRequest: {
+            /** @description 改价后的订单总价，单位为元的十进制文本，最多两位小数且大于 0 */
+            price: string;
+        };
+        AdjustOrderPriceResponse: {
+            success: boolean;
+            order_id: string;
+            /** @description 改价后的订单金额，单位为元，固定两位小数 */
+            amount: string;
+            /** @enum {string} */
+            status: "succeeded" | "local_sync_pending";
+            message: string;
+        };
         ManualShipRequest: {
             order_ids: string[];
             /** @enum {string} */
             ship_mode: "status_only" | "full_delivery";
+            /** @description 完整发货时确认订单曾发过货（含改挂前其他账号发出的卡密）仍继续；未确认时这类订单返回 needs_confirmation 且不执行任何动作 */
+            confirm_prior_delivery?: boolean;
         };
         OrderBatchResult: {
             order_id?: string;
@@ -3826,6 +5097,12 @@ export interface components {
             truncated: boolean;
         };
         SalesStatsResponse: {
+            /** @description 计入销售额订单的卡密成本合计（元），按发货时的卡密组单位成本快照计算；只有 data 与 API 卡密有成本记录。 */
+            cost_amount: number;
+            /** @description 销售额减 cost_amount（元）；未设置成本的订单按零成本计入。 */
+            gross_profit: number;
+            /** @description 计入销售额且有成本记录的订单数。 */
+            costed_orders: number;
             sales_amount: number;
             sales_orders: number;
             received_amount: number;
@@ -4016,6 +5293,8 @@ export interface components {
             image_ids: number[];
             specs: components["schemas"]["LibraryTemplateSpecs"];
             automation: components["schemas"]["LibraryTemplateAutomation"];
+            /** @description 发布成功后把新商品写入的商品分组标识；空串或省略表示不分组。分组按账号隔离，发布预检时按目标账号校验归属，不属于目标账号的行报错且不发布。 */
+            item_group_id?: string;
         };
         LibraryTemplate: {
             /** Format: int64 */
@@ -4032,6 +5311,8 @@ export interface components {
             image_ids: number[];
             specs: components["schemas"]["LibraryTemplateSpecs"];
             automation: components["schemas"]["LibraryTemplateAutomation"];
+            /** @description 发布成功后把新商品写入的商品分组标识，空串表示不分组。 */
+            item_group_id: string;
             created_at: string;
             updated_at: string;
         };
@@ -4045,11 +5326,192 @@ export interface components {
             poi_name?: string;
             province?: string;
         };
+        LibraryTemplateImportRequest: {
+            /** Format: binary */
+            file: string;
+            /** Format: binary */
+            images_zip?: string;
+        };
+        LibraryTemplateImportPreviewRow: {
+            row_no: number;
+            valid: boolean;
+            name: string;
+            title: string;
+            price: string;
+            image_count: number;
+            remote_image_count: number;
+            errors: string[];
+            warnings: string[];
+        };
+        LibraryTemplateImportPreviewResponse: {
+            import_id: string;
+            total: number;
+            valid: number;
+            invalid: number;
+            remote_images: number;
+            rows: components["schemas"]["LibraryTemplateImportPreviewRow"][];
+        };
+        LibraryTemplateImportProgressRow: {
+            row_no: number;
+            /** @enum {string} */
+            status: "invalid" | "pending" | "created" | "failed";
+            /** Format: int64 */
+            template_id: number;
+            errors: string[];
+        };
+        LibraryTemplateImportProgressResponse: {
+            import_id: string;
+            done: boolean;
+            created: number;
+            failed: number;
+            pending: number;
+            invalid: number;
+            created_template_ids: number[];
+            rows: components["schemas"]["LibraryTemplateImportProgressRow"][];
+        };
         LibraryTemplatePublishRequest: {
             template_ids: number[];
             cookie_ids: string[];
             location?: components["schemas"]["LibraryTemplateLocation"];
             publish_interval_seconds?: number;
+        };
+        ItemPlatformLifecycleResponse: {
+            success: boolean;
+            data: {
+                item_id: string;
+                /** @enum {string} */
+                status: "off_sale";
+                message: string;
+                cookie_persisted: boolean;
+            };
+        };
+        /** @description 统一 code/message 错误 envelope。平台下架成功但本地 Cookie 写回失败时， code 为 platform_unpublished_cookie_persist_failed，并在 details 中返回可恢复状态。
+         *      */
+        ItemPlatformLifecycleErrorResponse: {
+            code: string;
+            message: string;
+            request_id?: string;
+            details?: {
+                item_id?: string;
+                /** @enum {string} */
+                status?: "off_sale";
+                platform_success?: boolean;
+                cookie_persisted?: boolean;
+            } & {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        ItemStockResponse: {
+            success: boolean;
+            data: {
+                item_id: string;
+                multi_spec: boolean;
+                /** @description 单规格商品库存；多规格商品为各规格库存之和 */
+                quantity: number;
+                /** @description 多规格商品的规格行，单规格商品为空数组 */
+                skus: {
+                    key: string;
+                    label: string;
+                    /** Format: int64 */
+                    price_cents: number;
+                    quantity: number;
+                }[];
+            };
+        };
+        ItemStockUpdateRequest: {
+            /** @description 单规格商品的新库存 */
+            quantity?: number;
+            /** @description 单规格商品用户看到的原库存 */
+            expected_quantity?: number;
+            /** @description 多规格商品的全部规格行；非空表示按多规格处理 */
+            skus?: {
+                key: string;
+                quantity: number;
+                expected_quantity: number;
+            }[];
+        };
+        ItemStockUpdateResponse: {
+            success: boolean;
+            data: {
+                item_id: string;
+                message: string;
+                cookie_persisted: boolean;
+            };
+        };
+        ChatManualTakeoverUpdateRequest: {
+            /** @description 人工回复后会话暂停自动回复的分钟数；0 表示关闭。 */
+            manual_takeover_minutes?: number;
+            /**
+             * @description ai 只暂停 Agent 与 AI，all 暂停全部自动回复。
+             * @enum {string}
+             */
+            manual_takeover_scope?: "ai" | "all";
+            /** @description 买家分段消息的合并等待秒数（1–10）。 */
+            reply_merge_seconds?: number;
+        };
+        ChatManualTakeoverSettingsResponse: {
+            success: boolean;
+            manual_takeover_minutes: number;
+            /** @enum {string} */
+            manual_takeover_scope: "ai" | "all";
+            reply_merge_seconds: number;
+        };
+        APIAccessTokenCreateRequest: {
+            name: string;
+            scopes: ("accounts:read" | "items:read" | "items:publish" | "items:unpublish" | "orders:read" | "chat:read" | "chat:send" | "chat:takeover" | "replies:manage" | "automation:read" | "automation:manage" | "cards:read" | "cards:manage" | "library:read" | "library:manage" | "accounts:manage" | "items:manage" | "chat:manage" | "analytics:read" | "notifications:read")[];
+            /** @default 90 */
+            expires_in_days: number;
+            /** @description 每小时写请求上限；0 或省略使用默认值 60 */
+            write_limit_per_hour?: number;
+        };
+        APIAccessTokenAuditEntry: {
+            /** Format: int64 */
+            id: number;
+            method: string;
+            path: string;
+            /** @description 响应状态码；0 表示结果未知 */
+            status: number;
+            /** Format: int64 */
+            created_at: number;
+        };
+        APIAccessTokenAuditResponse: {
+            success: boolean;
+            data: components["schemas"]["APIAccessTokenAuditEntry"][];
+        };
+        APITokenInfoResponse: {
+            success: boolean;
+            prefix: string;
+            scopes: string[];
+            /** @description 0 表示不限 */
+            write_limit_per_hour: number;
+        };
+        APIAccessTokenSummary: {
+            /** @description 每小时写请求上限；0 表示不限（仅升级前签发的令牌） */
+            write_limit_per_hour: number;
+            id: string;
+            name: string;
+            prefix: string;
+            scopes: ("accounts:read" | "items:read" | "items:publish" | "items:unpublish" | "orders:read" | "chat:read" | "chat:send" | "chat:takeover" | "replies:manage" | "automation:read" | "automation:manage" | "cards:read" | "cards:manage" | "library:read" | "library:manage" | "accounts:manage" | "items:manage" | "chat:manage" | "analytics:read" | "notifications:read")[];
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            expires_at: number;
+            /** Format: int64 */
+            last_used_at: number;
+            /** Format: int64 */
+            revoked_at: number;
+        };
+        APIAccessTokenListResponse: {
+            success: boolean;
+            data: components["schemas"]["APIAccessTokenSummary"][];
+        };
+        APIAccessTokenCreatedResponse: {
+            success: boolean;
+            /** @description 明文只在创建响应中展示一次 */
+            token: string;
+            data: components["schemas"]["APIAccessTokenSummary"];
         };
         ErrorResponse: {
             code: string;
@@ -4060,7 +5522,26 @@ export interface components {
             [key: string]: unknown;
         };
     };
-    responses: never;
+    responses: {
+        /** @description 统一错误响应 */
+        ContentCooldownError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        /** @description 统一错误响应 */
+        Error: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+    };
     parameters: never;
     requestBodies: never;
     headers: never;
@@ -4068,6 +5549,727 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getContentCooldown: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentCooldownSettings"];
+                };
+            };
+            400: components["responses"]["ContentCooldownError"];
+            401: components["responses"]["ContentCooldownError"];
+            403: components["responses"]["ContentCooldownError"];
+            500: components["responses"]["ContentCooldownError"];
+            503: components["responses"]["ContentCooldownError"];
+        };
+    };
+    saveContentCooldown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentCooldownWrite"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentCooldownSettings"];
+                };
+            };
+            400: components["responses"]["ContentCooldownError"];
+            401: components["responses"]["ContentCooldownError"];
+            403: components["responses"]["ContentCooldownError"];
+            500: components["responses"]["ContentCooldownError"];
+            503: components["responses"]["ContentCooldownError"];
+        };
+    };
+    listContentCooldownReviews: {
+        parameters: {
+            query: {
+                account_id: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentCooldownReviewPage"];
+                };
+            };
+            400: components["responses"]["ContentCooldownError"];
+            401: components["responses"]["ContentCooldownError"];
+            403: components["responses"]["ContentCooldownError"];
+            500: components["responses"]["ContentCooldownError"];
+            503: components["responses"]["ContentCooldownError"];
+        };
+    };
+    resolveContentCooldownReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentCooldownResolve"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentCooldownResolved"];
+                };
+            };
+            400: components["responses"]["ContentCooldownError"];
+            401: components["responses"]["ContentCooldownError"];
+            403: components["responses"]["ContentCooldownError"];
+            409: components["responses"]["ContentCooldownError"];
+            500: components["responses"]["ContentCooldownError"];
+            503: components["responses"]["ContentCooldownError"];
+        };
+    };
+    getReplyProtection: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyProtection"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    saveReplyProtection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    account_id: string;
+                    manual_pause_minutes: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyProtection"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listItemFallbacks: {
+        parameters: {
+            query?: {
+                cookie_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFallbackList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    saveItemFallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemFallbackWrite"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteItemFallback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listItemFallbackPending: {
+        parameters: {
+            query?: {
+                cookie_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFallbackPendingList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    resolveItemFallbackPending: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemFallbackPendingResolve"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    listMessageFilters: {
+        parameters: {
+            query?: {
+                cookie_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageFilterList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    createMessageFilter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageFilterWrite"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageFilter"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    updateMessageFilter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageFilterWrite"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageFilter"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    deleteMessageFilter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            500: components["responses"]["Error"];
+        };
+    };
+    getConversationReplyPause: {
+        parameters: {
+            query: {
+                account_id: string;
+                chat_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyPauseState"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resumeConversationReply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    account_id: string;
+                    chat_id: string;
+                    expected_version: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplyPauseState"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     pageBuyerBlocks: {
         parameters: {
             query?: {
@@ -4808,6 +7010,249 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1AccessTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIAccessTokenListResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 需要浏览器登录会话 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1AccessTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["APIAccessTokenCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 已签发；响应中的 token 仅展示一次 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIAccessTokenCreatedResponse"];
+                };
+            };
+            /** @description 请求参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 需要浏览器登录会话 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiV1AccessTokensBytoken_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已撤销 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 需要浏览器登录会话 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 令牌不存在或不属于当前用户 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1AccessTokensBytoken_idAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APIAccessTokenAuditResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 需要浏览器登录会话 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1TokenInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APITokenInfoResponse"];
+                };
+            };
+            /** @description 浏览器会话没有令牌信息 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5984,6 +8429,91 @@ export interface operations {
             };
         };
     };
+    postApiV1AccountsBycidCredentialVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CredentialVerificationResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     putApiV1AccountsBycidRemark: {
         parameters: {
             query?: never;
@@ -6235,6 +8765,378 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1AccountProxies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProxyListResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1AccountProxies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountProxyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProxyMutationResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1AccountProxiesByproxy_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountProxyRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProxyMutationResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiV1AccountProxiesByproxy_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProxyDeleteResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1AccountProxiesByproxy_idTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proxy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProxyTestResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1AccountsProxyAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountProxyAssignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProxyAssignmentResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8340,6 +11242,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description 卡密仍被自动化规则引用 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description 统一错误响应 */
             500: {
                 headers: {
@@ -9039,6 +11950,84 @@ export interface operations {
             };
         };
     };
+    postApiV1ChatLibraryImages: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatLibraryImageSendRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatMessageEnvelope"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 消息已发送但本地状态收口失败，或其他统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSendErrorResponse"];
+                };
+            };
+            /** @description 平台发送失败 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSendErrorResponse"];
+                };
+            };
+        };
+    };
     getApiV1ChatQuickReplies: {
         parameters: {
             query: {
@@ -9348,6 +12337,68 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1ChatManualTakeoverBycookie_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatManualTakeoverUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 人工介入设置已保存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatManualTakeoverSettingsResponse"];
+                };
+            };
+            /** @description 请求字段无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 令牌缺少 chat:takeover 权限或账号不属于当前用户 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 账号不存在 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10260,6 +13311,68 @@ export interface operations {
             };
         };
     };
+    getApiV1ItemsExport: {
+        parameters: {
+            query?: {
+                cookie_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 导出文件 */
+            200: {
+                headers: {
+                    /** @description attachment，包含按 RFC 2231 编码的文件名。 */
+                    "Content-Disposition"?: string;
+                    /** @description 固定为 no-store。 */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     postApiV1ItemsBycookie_id: {
         parameters: {
             query?: never;
@@ -10318,6 +13431,259 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1ItemsBycookie_idByitem_idUnpublish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 平台确认下架且账号会话写回成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemPlatformLifecycleResponse"];
+                };
+            };
+            /** @description 请求参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证或账号会话失效 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 令牌缺少 items:unpublish 权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 账号凭证或归属已变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 当前平台客户端不支持该能力 */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 平台失败，或平台已下架但账号会话写回失败 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemPlatformLifecycleErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1ItemsBycookie_idByitem_idStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 商品当前库存 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemStockResponse"];
+                };
+            };
+            /** @description 请求参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 账号不存在或不属于当前用户 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 账号凭证已变化 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品类目暂不支持网页端编辑，请在闲鱼 App 中修改 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 当前平台客户端不支持该能力 */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 平台失败、要求安全验证或账号登录已失效（见 code） */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1ItemsBycookie_idByitem_idStock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemStockUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 平台已修改库存且账号会话写回成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemStockUpdateResponse"];
+                };
+            };
+            /** @description 请求参数无效 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 账号不存在或不属于当前用户 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 账号凭证已变化（account_credential_changed），或库存已在平台侧变化（item_stock_changed） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品类目暂不支持网页端编辑（item_edit_unsupported），请在闲鱼 App 中修改库存 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 当前平台客户端不支持该能力 */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 平台失败、要求安全验证、账号登录已失效，或平台已修改但账号会话写回失败（platform_stock_updated_cookie_persist_failed） */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10662,6 +14028,167 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1ItemsBycookie_idByitem_idGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemGroupAssignRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemGroupAssignResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组功能未装配 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1ItemsGroupBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemGroupBatchAssignRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemGroupBatchAssignResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组功能未装配 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11626,6 +15153,191 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1LibraryProductTemplateImports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["LibraryTemplateImportRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryTemplateImportPreviewResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1LibraryProductTemplateImportsByimport_idCommit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryTemplateImportProgressResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiV1LibraryProductTemplateImportsByimport_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12861,6 +16573,195 @@ export interface operations {
             };
         };
     };
+    postApiV1NotificationsFeishuAppQr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["FeishuAppBindingStartRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeishuAppBindingStartResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1NotificationsFeishuAppQrStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeishuAppBindingStatusResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1NotificationsChannelsAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChannelAccountsRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getApiV1NotificationsMessages: {
         parameters: {
             query?: never;
@@ -13508,6 +17409,318 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1OrdersByorder_idAdjustPrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustOrderPriceRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdjustOrderPriceResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1OrdersByorder_idReviewGift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderReviewGiftResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1OrdersByorder_idOwnershipApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderOwnershipApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderOwnershipApprovalResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiV1OrdersByorder_idOwnershipApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14194,7 +18407,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["QRLoginGenerateRequest"];
+            };
+        };
         responses: {
             /** @description 成功 */
             200: {
@@ -14857,6 +19074,627 @@ export interface operations {
             };
             /** @description 统一错误响应 */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1AgentRepliesBycookie_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReplySettingsResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1AgentRepliesBycookie_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReplySettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReplySettingsResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1AgentRepliesBycookie_idTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cookie_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentReplyTestRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReplyTestResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 请求已取消或超时 */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Agent 连接测试能力未装配 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1ItemGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemGroupListResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组功能未装配 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    postApiV1ItemGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            201: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemGroupResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组功能未装配 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1ItemGroupsBygroup_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemGroupResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组功能未装配 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteApiV1ItemGroupsBygroup_id: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组功能未装配 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1ItemGroupsBygroup_idName: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemGroupRenameRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 商品分组功能未装配 */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15971,6 +20809,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description AI 上游服务读取模型失败的统一错误响应 */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     postApiV1SettingsAiTest: {
@@ -16244,6 +21091,158 @@ export interface operations {
                 };
             };
             /** @description AI 议价与固定规则改价配置冲突 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getApiV1SettingsNetworkAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAccessResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    putApiV1SettingsNetworkAccess: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkAccessUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAccessResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 统一错误响应 */
             409: {
                 headers: {
                     [name: string]: unknown;

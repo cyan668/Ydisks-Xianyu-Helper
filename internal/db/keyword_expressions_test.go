@@ -246,7 +246,7 @@ func TestMultiDBKeywordExpressionsCRUD(t *testing.T) {
 			// cookieID 保存当前方言测试账号的标识，不包含凭证内容。
 			cookieID := target.name + "_keyword_cookie_" + suffix
 			// saveErr 保存测试账号归属记录写入错误。
-			if saveErr := target.store.Cookies.Save(ctx, cookieID, "cv", user.ID); saveErr != nil {
+			if saveErr := insertLegacyCookie(ctx, target.store, cookieID, "cv", user.ID); saveErr != nil {
 				t.Fatalf("save cookie: %v", saveErr)
 			}
 			exerciseKeywordExpressionCRUD(t, target.store, user.ID, cookieID)
@@ -272,9 +272,11 @@ func TestMultiDBKeywordExpressionsMigration(t *testing.T) {
 			goose.SetBaseFS(migrationsFS)
 			// version、versionErr 保存回退前的迁移版本及读取错误。
 			version, versionErr := goose.GetDBVersion(target.store.DB)
-			if versionErr != nil || version != 60 {
+			if versionErr != nil || version != 80 {
 				t.Fatalf("initial migration version=%d err=%v", version, versionErr)
 			}
+			// 先回滚定制来源，之后的重新升级须同时重建商品兜底快照。
+			downCustomForMigrationTest(t, target.store.DB, target.dialect)
 			// downErr 保存回退关键词表达式迁移的错误。
 			if downErr := goose.DownTo(target.store.DB, "migrations/"+subdir, 53); downErr != nil {
 				t.Fatalf("down keyword expression migration: %v", downErr)
@@ -283,15 +285,18 @@ func TestMultiDBKeywordExpressionsMigration(t *testing.T) {
 				t.Fatal("keyword expression columns should be absent after down to 00053")
 			}
 			// upErr 保存重新应用关键词表达式迁移的错误。
-			if upErr := goose.UpTo(target.store.DB, "migrations/"+subdir, 60); upErr != nil {
+			if upErr := Migrate(context.Background(), target.store.DB, target.dialect); upErr != nil {
 				t.Fatalf("up keyword expression migration: %v", upErr)
 			}
 			if !columnExistsForDialect(t, target.store.DB, target.dialect, "keywords", "keyword_expressions") || !columnExistsForDialect(t, target.store.DB, target.dialect, "keywords", "match_type") {
 				t.Fatal("keyword expression columns should exist after up to 00054")
 			}
+			if !columnExistsForDialect(t, target.store.DB, target.dialect, "item_fallback_records", "template_snapshot") {
+				t.Fatal("item fallback template snapshot should be restored after re-up")
+			}
 			// finalVersion、finalVersionErr 保存重新升级后的最新迁移版本及读取错误。
 			finalVersion, finalVersionErr := goose.GetDBVersion(target.store.DB)
-			if finalVersionErr != nil || finalVersion != 60 {
+			if finalVersionErr != nil || finalVersion != 80 {
 				t.Fatalf("final migration version=%d err=%v", finalVersion, finalVersionErr)
 			}
 		})

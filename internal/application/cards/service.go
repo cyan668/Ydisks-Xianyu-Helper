@@ -5,8 +5,11 @@ package cards
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
+
+	"xianyu-go/internal/money"
 )
 
 // ErrInvalidUser 表示调用方未提供有效的用户身份。
@@ -24,6 +27,27 @@ var ErrForbidden = errors.New("无权操作该卡密组")
 // ErrDataStockChanged 表示编辑期间库存已被自动发货或其他操作修改，旧快照不得覆盖当前库存。
 var ErrDataStockChanged = errors.New("库存已被自动发货或其他操作更新，请刷新后重新编辑")
 
+// InUseError 表示卡券仍被自动化规则引用而拒绝删除；Error 返回值可直接展示给用户。
+type InUseError struct {
+	// ActiveRules 是用户可见的引用规则数。
+	ActiveRules int
+	// DeletedRules 是已随商品删除但仍保留执行记录的引用规则数。
+	DeletedRules int
+}
+
+// Error 按两类引用分别给出可操作的处理提示。
+func (e *InUseError) Error() string {
+	// parts 依次收集非零引用类别的提示。
+	var parts []string
+	if e.ActiveRules > 0 {
+		parts = append(parts, fmt.Sprintf("该卡密仍被 %d 条自动化规则引用，请先在自动化规则中移除", e.ActiveRules))
+	}
+	if e.DeletedRules > 0 {
+		parts = append(parts, fmt.Sprintf("有 %d 条已随商品删除的规则仍有待处理运行引用该卡密，请在自动化规则页的“需要人工处理”中终止后再删除（进行中的运行可能需要几分钟才会出现）", e.DeletedRules))
+	}
+	return strings.Join(parts, "；")
+}
+
 // ErrNotDataType 表示只有 data 类型卡券组允许追加逐行卡密。
 var ErrNotDataType = errors.New("只有 data（批量卡密）类型支持追加卡密")
 
@@ -39,6 +63,63 @@ func (e *ValidationError) Error() string {
 		return "卡券输入校验失败"
 	}
 	return e.Message
+}
+
+// RestrictedError 表示受限身份请求了只允许浏览器会话执行的卡券操作；Message 可直接展示给调用方。
+type RestrictedError struct {
+	// Message 是稳定的拒绝原因，不含卡密或配置内容。
+	Message string
+}
+
+// Error 返回拒绝原因。
+func (e *RestrictedError) Error() string { return e.Message }
+
+// restrictedAPICard 返回受限身份操作 API 卡的拒绝错误。
+func restrictedAPICard() error {
+	return &RestrictedError{Message: "访问令牌不能创建、修改或删除 API 类型卡密组，请在网页中操作"}
+}
+
+// validateRestrictedWrite 校验受限身份的整体覆盖写入：拒绝 API 类型，并要求显式提交 enabled，避免静默停用。
+func validateRestrictedWrite(draft Draft) error {
+	if !draft.Restricted {
+		return nil
+	}
+	if draft.Type == "api" {
+		return restrictedAPICard()
+	}
+	// 非 API 卡上的请求配置会在日后改为 API 类型时被沿用，因此受限身份不得写入。
+	if draft.APIConfig != "" {
+		return &RestrictedError{Message: "访问令牌不能提交 api_config"}
+	}
+	if !draft.EnabledSet {
+		return &ValidationError{Message: "缺少 enabled：卡密组写入是整体覆盖，请提交完整对象"}
+	}
+	return nil
+}
+
+// validateRestrictedUpdate 在读到现有卡券组后校验受限身份的更新。
+// existing 是归属已校验的现有记录；改变库存卡类型会清空未售卡密，覆盖库存必须携带读取时的快照。
+func validateRestrictedUpdate(existing Card, draft Draft) error {
+	if !draft.Restricted {
+		return nil
+	}
+	if existing.Type == "api" {
+		return restrictedAPICard()
+	}
+	// err 是与现有记录无关的写入约束错误。
+	if err := validateRestrictedWrite(draft); err != nil {
+		return err
+	}
+	if existing.Type != "data" {
+		return nil
+	}
+	if draft.Type != "data" {
+		return &RestrictedError{Message: "访问令牌不能改变 data 类型卡密组的类型（会清空未售出的库存），请在网页中操作"}
+	}
+	if draft.DataContentSet && !draft.ExpectedDataContentSet {
+		return &ValidationError{Message: "访问令牌修改库存时必须同时提交 expected_data_content（读取时的库存原文）"}
+	}
+	return nil
 }
 
 // Card 是应用层使用的完整卡券组模型，与数据库行和 HTTP DTO 解耦。
@@ -59,6 +140,8 @@ type Card struct {
 	DataContent string
 	// ImageURL 是 image 类型自动发货时发送的图片地址。
 	ImageURL string
+	// LibraryImageID 是 image 类型引用的图片库图片主键；与 ImageURL 互斥，0 表示未使用。
+	LibraryImageID int64
 	// Description 是用户维护的卡券组说明。
 	Description string
 	// Enabled 表示自动化规则是否可以使用该卡券组。
@@ -75,6 +158,8 @@ type Card struct {
 	UserID int64
 	// SoldCount 是该卡密组已确认售出的记录数，只在查询时由售出台账填充，写入时忽略。
 	SoldCount int64
+	// UnitCostCents 是卡密组单位成本（分），0 表示未设置；售出时快照到售出台账，用于成本与毛利统计。
+	UnitCostCents int64
 }
 
 // Draft 是创建或更新卡券组时允许提交的业务字段。
@@ -95,8 +180,10 @@ type Draft struct {
 	ExpectedDataContent string
 	// ExpectedDataContentSet 表示请求是否提交了库存快照；未提交的历史客户端保持无条件覆盖语义。
 	ExpectedDataContentSet bool
-	// ImageURL 是 image 类型必须提供的非空图片地址。
+	// ImageURL 是 image 类型的远程图片地址；与 LibraryImageID 二选一。
 	ImageURL string
+	// LibraryImageID 是 image 类型引用的图片库图片主键；与 ImageURL 二选一，0 表示未使用。
+	LibraryImageID int64
 	// Description 是用户维护的卡券组说明。
 	Description string
 	// Enabled 表示保存后是否允许自动化规则使用该卡券组。
@@ -117,6 +204,18 @@ type Draft struct {
 	SpecValueSet bool
 	// SoldCount 是该卡密组已确认售出的记录数，只在查询时由售出台账填充，写入时忽略。
 	SoldCount int64
+	// UnitCost 是用户填写的单位成本（元，最多两位小数）；空字符串表示 0。
+	UnitCost string
+	// UnitCostSet 表示请求是否明确提交了单位成本；未提交时更新保留旧值、创建为 0。
+	UnitCostSet bool
+	// unitCostCents 是服务校验 UnitCost 后得到的分值，仅由服务内部设置后写入持久化模型。
+	unitCostCents int64
+	// DescriptionSet、DelaySecondsSet 表示请求是否明确提交了说明与延迟秒数；受限身份省略时沿用现有值。
+	DescriptionSet, DelaySecondsSet bool
+	// EnabledSet 表示请求是否明确提交了启用状态。
+	EnabledSet bool
+	// Restricted 表示调用方是受限身份（访问令牌）：不得触碰 API 卡、不得改变库存卡类型，且须提交完整的关键字段。
+	Restricted bool
 }
 
 // Repository 定义卡券 CRUD 用例所需的最小持久化能力。
@@ -145,8 +244,8 @@ type Repository interface {
 	ListSaleRecords(ctx context.Context, userID int64, query SaleListQuery) (SalePage, error)
 	// AllSaleRecords 按售出先后返回卡密组的全部售出记录，供导出使用。
 	AllSaleRecords(ctx context.Context, userID, cardID int64) ([]SaleRecord, error)
-	// SaleRecordsByOrder 返回某账号某订单已发出的全部卡密，按发出顺序排列。
-	SaleRecordsByOrder(ctx context.Context, userID int64, cookieID, orderID string) ([]SaleRecord, error)
+	// SaleRecordsByOrder 返回用户名下某订单已发出的全部卡密（不限发出账号），按发出顺序排列。
+	SaleRecordsByOrder(ctx context.Context, userID int64, orderID string) ([]SaleRecord, error)
 }
 
 // Service 编排卡券输入校验、用户归属和 CRUD 持久化。
@@ -224,6 +323,10 @@ func (s *Service) Create(ctx context.Context, userID int64, draft Draft) (int64,
 	if err := s.validateUser(userID); err != nil {
 		return 0, err
 	}
+	// restrictedErr 表示受限身份的写入约束错误。
+	if restrictedErr := validateRestrictedWrite(draft); restrictedErr != nil {
+		return 0, restrictedErr
+	}
 	if draft.Type == "api" {
 		// normalized、normalizeErr 是新建 API 卡配置的规范化结果和校验错误。
 		normalized, normalizeErr := normalizeAPIConfig(draft.APIConfig, "")
@@ -231,6 +334,10 @@ func (s *Service) Create(ctx context.Context, userID int64, draft Draft) (int64,
 			return 0, &ValidationError{Message: normalizeErr.Error()}
 		}
 		draft.APIConfig = normalized
+	}
+	// costErr 表示单位成本格式或范围错误。
+	if costErr := resolveUnitCost(&draft, 0); costErr != nil {
+		return 0, costErr
 	}
 	// err 表示卡券草稿未满足类型、内容或延迟范围约束的校验错误。
 	if err := validateDraft(draft); err != nil {
@@ -250,6 +357,19 @@ func (s *Service) Update(ctx context.Context, userID, cardID int64, draft Draft)
 	if err != nil {
 		return err
 	}
+	// restrictedErr 表示受限身份的更新约束错误。
+	if restrictedErr := validateRestrictedUpdate(existing, draft); restrictedErr != nil {
+		return restrictedErr
+	}
+	if draft.Restricted {
+		// 受限身份省略的说明与延迟沿用现有值，避免整体覆盖把延时发货变成立即发货。
+		if !draft.DescriptionSet {
+			draft.Description = existing.Description
+		}
+		if !draft.DelaySecondsSet {
+			draft.DelaySeconds = existing.DelaySeconds
+		}
+	}
 	if draft.Type == "api" {
 		// normalized、normalizeErr 合并脱敏编辑请求与数据库中未展示的旧模板。
 		normalized, normalizeErr := normalizeAPIConfig(draft.APIConfig, existing.APIConfig)
@@ -257,6 +377,10 @@ func (s *Service) Update(ctx context.Context, userID, cardID int64, draft Draft)
 			return &ValidationError{Message: normalizeErr.Error()}
 		}
 		draft.APIConfig = normalized
+	}
+	// costErr 表示单位成本格式或范围错误；未提交时沿用现有成本。
+	if costErr := resolveUnitCost(&draft, existing.UnitCostCents); costErr != nil {
+		return costErr
 	}
 	if draft.Type == existing.Type {
 		// 未明确提交的多规格字段沿用现有值，避免普通编辑把匹配条件清空。
@@ -308,7 +432,7 @@ func validateDataMetadataDraft(draft Draft) error {
 	return nil
 }
 
-// Delete 校验 cardID 归属后删除卡券组；删除仓储错误原样返回。
+// Delete 校验 cardID 归属后删除卡券组；删除仓储错误（含 *InUseError）原样返回。
 func (s *Service) Delete(ctx context.Context, userID, cardID int64) error {
 	// err 表示用户身份或应用仓储未满足执行条件的错误。
 	if err := s.validateUser(userID); err != nil {
@@ -317,6 +441,23 @@ func (s *Service) Delete(ctx context.Context, userID, cardID int64) error {
 	// err 表示卡券不存在、越权或读取卡券时的基础设施错误。
 	if _, err := s.ownedCard(ctx, userID, cardID); err != nil {
 		return err
+	}
+	return s.repository.Delete(ctx, cardID)
+}
+
+// DeleteRestricted 供受限身份删除卡券组：归属校验之外拒绝删除 API 卡，因为受限身份无法重建其配置。
+func (s *Service) DeleteRestricted(ctx context.Context, userID, cardID int64) error {
+	// err 表示调用方身份无效。
+	if err := s.validateUser(userID); err != nil {
+		return err
+	}
+	// card、err 是归属已校验的现有卡券组及查询错误。
+	card, err := s.ownedCard(ctx, userID, cardID)
+	if err != nil {
+		return err
+	}
+	if card.Type == "api" {
+		return restrictedAPICard()
 	}
 	return s.repository.Delete(ctx, cardID)
 }
@@ -408,10 +549,16 @@ func validateDraft(draft Draft) error {
 			return &ValidationError{Message: "数据卡密内容不能为空"}
 		}
 	case "image":
+		if draft.LibraryImageID < 0 || (draft.LibraryImageID > 0 && strings.TrimSpace(draft.ImageURL) != "") {
+			return &ValidationError{Message: "图片卡密只能选择图片库图片或填写 URL 之一"}
+		}
+		if draft.LibraryImageID > 0 {
+			return nil
+		}
 		// imageURL、err 分别保存规范化后的远程图片地址和 URL 解析错误。
 		imageURL, err := url.Parse(strings.TrimSpace(draft.ImageURL))
 		if strings.TrimSpace(draft.ImageURL) == "" {
-			return &ValidationError{Message: "图片卡密 URL 不能为空"}
+			return &ValidationError{Message: "图片卡密需要选择图片库图片或填写 URL"}
 		}
 		if err != nil || imageURL.Hostname() == "" || imageURL.User != nil || (imageURL.Scheme != "http" && imageURL.Scheme != "https") {
 			return &ValidationError{Message: "图片卡密 URL 必须是 HTTP(S) 地址"}
@@ -428,8 +575,31 @@ func validateDraft(draft Draft) error {
 func cardFromDraft(cardID, userID int64, draft Draft) Card {
 	return Card{
 		ID: cardID, Name: draft.Name, Type: draft.Type, APIConfig: draft.APIConfig,
-		TextContent: draft.TextContent, DataContent: draft.DataContent, ImageURL: draft.ImageURL,
+		TextContent: draft.TextContent, DataContent: draft.DataContent, ImageURL: draft.ImageURL, LibraryImageID: draft.LibraryImageID,
 		Description: draft.Description, Enabled: draft.Enabled, DelaySeconds: draft.DelaySeconds,
 		IsMultiSpec: draft.IsMultiSpec, SpecName: draft.SpecName, SpecValue: draft.SpecValue, UserID: userID,
+		UnitCostCents: draft.unitCostCents,
 	}
+}
+
+// resolveUnitCost 校验 draft.UnitCost 并写入分值；未提交时使用 fallbackCents（更新沿用旧值，创建为 0）。
+// 空字符串表示 0；格式必须为非负、最多两位小数，且不超过单笔订单金额上限。
+func resolveUnitCost(draft *Draft, fallbackCents int64) error {
+	if !draft.UnitCostSet {
+		draft.unitCostCents = fallbackCents
+		return nil
+	}
+	// raw 是去除空白后的成本文本。
+	raw := strings.TrimSpace(draft.UnitCost)
+	if raw == "" {
+		draft.unitCostCents = 0
+		return nil
+	}
+	// cents、err 是换算后的分值及格式错误。
+	cents, err := money.ParseYuanToCents(raw)
+	if err != nil || cents > money.MaxOrderAmountCents {
+		return &ValidationError{Message: "成本单价必须是 0 到 10000000 之间、最多两位小数的金额"}
+	}
+	draft.unitCostCents = cents
+	return nil
 }

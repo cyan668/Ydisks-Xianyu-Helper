@@ -92,8 +92,12 @@ export default defineConfig({
           ) {
             return 'chat-session-actions';
           }
-          // 模板请求 Hook 只服务模板管理页，独立分片可保持编辑器页面在既有下载预算内。
-          if (modulePath.includes('/app/features/delivery-templates/hooks.')) {
+          // 代理表单、账号转移与标签栏共用账号代理分片，独立于账号列表和应用入口。
+          if (modulePath.includes('/app/features/accounts/proxies/')) {
+            return 'account-proxies';
+          }
+          // 模板请求与图片令牌编解码一同归入模板运行时，避免编辑器重复打包。
+          if (modulePath.includes('/app/features/delivery-templates/hooks.') || modulePath.includes('/app/features/delivery-templates/messageImage.')) {
             return 'delivery-template-runtime';
           }
           // 规则安全确认和异常处置控件共用独立静态分片，控制规则主页面体积并保留集中审计入口。
@@ -105,6 +109,15 @@ export default defineConfig({
           ) {
             return 'rules-safety-controls';
           }
+          // 会话回复保护的配置与恢复只在该页签使用，独立分片保持规则主页面既有体积预算。
+          if (
+            modulePath.includes('/app/features/rules/components/ReplyProtectionPanel.') ||
+            modulePath.includes('/app/features/rules/components/ContentCooldownPanel.') ||
+            modulePath.includes('/app/features/rules/replyProtection.') ||
+            modulePath.includes('/app/features/rules/contentCooldown.')
+          ) {
+            return 'rules-reply-protection';
+          }
           // 关键词回复编辑器只在打开回复规则弹窗时使用，独立分片避免多表达式表单挤占规则主页面预算。
           if (modulePath.includes('/app/features/rules/components/ReplyRuleEditor.')) {
             return 'rules-reply-editor';
@@ -115,6 +128,17 @@ export default defineConfig({
             modulePath.includes('/app/features/rules/components/Toast.')
           ) {
             return 'rules-reply-controls';
+          }
+          // 求评价三段消息的编辑器与解析校验模型独立分片，避免模板池与 AI 配置表单挤占规则主页面预算。
+          if (
+            modulePath.includes('/app/features/rules/components/ReviewPlanEditor.') ||
+            modulePath.includes('/app/features/rules/reviewPlan.')
+          ) {
+            return 'rules-review-plan';
+          }
+          // 发货规格变体编辑器只在规则编辑弹窗中使用，独立分片为规则主页面保留预算余量。
+          if (modulePath.includes('/app/features/rules/components/TemplateVariantEditor.')) {
+            return 'rules-variant-editor';
           }
           // 手动地点选择只在发布表单中使用，独立静态分片可控制商品页主分片预算并保留 feature 边界。
           if (

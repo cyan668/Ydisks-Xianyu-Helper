@@ -79,6 +79,10 @@ func (r *CardsRepository) Create(ctx context.Context, card cardsapp.Card) (int64
 	if err := r.validate(); err != nil {
 		return 0, err
 	}
+	// guardErr 保存图片库图片归属校验的失败原因，非空时拒绝写入。
+	if guardErr := r.ensureLibraryImage(ctx, card); guardErr != nil {
+		return 0, guardErr
+	}
 	// record 是仅在适配器内存在的数据库写入模型。
 	record := cardDatabaseModel(card)
 	return r.store.Cards.Create(ctx, &record)
@@ -89,6 +93,10 @@ func (r *CardsRepository) Update(ctx context.Context, card cardsapp.Card) error 
 	// err 表示卡券适配器依赖缺失时的装配错误。
 	if err := r.validate(); err != nil {
 		return err
+	}
+	// guardErr 保存图片库图片归属校验的失败原因，非空时拒绝写入。
+	if guardErr := r.ensureLibraryImage(ctx, card); guardErr != nil {
+		return guardErr
 	}
 	// record 是仅在适配器内存在的数据库更新模型。
 	record := cardDatabaseModel(card)
@@ -101,6 +109,10 @@ func (r *CardsRepository) UpdateIfDataUnchanged(ctx context.Context, card cardsa
 	if err := r.validate(); err != nil {
 		return false, err
 	}
+	// guardErr 保存图片库图片归属校验的失败原因，非空时拒绝写入。
+	if guardErr := r.ensureLibraryImage(ctx, card); guardErr != nil {
+		return false, guardErr
+	}
 	// record 是仅在适配器内存在的数据库更新模型。
 	record := cardDatabaseModel(card)
 	return r.store.Cards.UpdateIfDataUnchanged(ctx, &record, expectedData)
@@ -112,16 +124,23 @@ func (r *CardsRepository) UpdateDataMetadata(ctx context.Context, card cardsapp.
 	if err := r.validate(); err != nil {
 		return err
 	}
-	return r.store.Cards.UpdateDataMetadata(ctx, &db.CardFull{ID: card.ID, Name: card.Name, Type: card.Type, Description: card.Description, Enabled: card.Enabled, DelaySeconds: card.DelaySeconds, IsMultiSpec: card.IsMultiSpec, SpecName: card.SpecName, SpecValue: card.SpecValue})
+	return r.store.Cards.UpdateDataMetadata(ctx, &db.CardFull{ID: card.ID, Name: card.Name, Type: card.Type, Description: card.Description, Enabled: card.Enabled, DelaySeconds: card.DelaySeconds, IsMultiSpec: card.IsMultiSpec, SpecName: card.SpecName, SpecValue: card.SpecValue, UnitCostCents: card.UnitCostCents})
 }
 
-// Delete 删除指定卡券组，并原样返回数据库约束或连接错误。
+// Delete 删除指定卡券组；引用冲突转换为应用层 *InUseError，其他数据库错误原样返回。
 func (r *CardsRepository) Delete(ctx context.Context, cardID int64) error {
 	// err 表示卡券适配器依赖缺失时的装配错误。
 	if err := r.validate(); err != nil {
 		return err
 	}
-	return r.store.Cards.Delete(ctx, cardID)
+	// err 保存删除结果；inUse 识别仓储返回的引用冲突。
+	err := r.store.Cards.Delete(ctx, cardID)
+	// inUse 接收数据库层引用冲突的计数。
+	var inUse *db.CardInUseError
+	if errors.As(err, &inUse) {
+		return &cardsapp.InUseError{ActiveRules: inUse.ActiveRules, DeletedRules: inUse.DeletedRules}
+	}
+	return err
 }
 
 // AppendData 将 data 卡券组的逐行库存追加能力适配到应用 Port。
@@ -172,14 +191,14 @@ func (r *CardsRepository) AllSaleRecords(ctx context.Context, userID, cardID int
 	return saleApplicationModels(records), nil
 }
 
-// SaleRecordsByOrder 返回某账号某订单已发出的卡密台账。
-func (r *CardsRepository) SaleRecordsByOrder(ctx context.Context, userID int64, cookieID, orderID string) ([]cardsapp.SaleRecord, error) {
+// SaleRecordsByOrder 返回用户名下某订单已发出的卡密台账，包括订单改挂前由其他账号发出的记录。
+func (r *CardsRepository) SaleRecordsByOrder(ctx context.Context, userID int64, orderID string) ([]cardsapp.SaleRecord, error) {
 	// err 保存仓储依赖校验错误，依赖缺失时直接拒绝请求。
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
 	// records、err 保存订单维度台账及错误。
-	records, err := r.store.Cards.ListSaleRecordsByOrder(ctx, userID, cookieID, orderID)
+	records, err := r.store.Cards.ListSaleRecordsByOrder(ctx, userID, orderID)
 	if err != nil {
 		return nil, err
 	}
@@ -225,9 +244,10 @@ func cardApplicationModel(record db.CardFull) cardsapp.Card {
 	}
 	return cardsapp.Card{
 		ID: record.ID, Name: record.Name, Type: record.Type, APIConfig: record.APIConfig, APIConfigSummary: summary,
-		TextContent: record.TextContent, DataContent: record.DataContent, ImageURL: record.ImageURL,
+		TextContent: record.TextContent, DataContent: record.DataContent, ImageURL: record.ImageURL, LibraryImageID: record.LibraryImageID,
 		Description: record.Description, Enabled: record.Enabled, DelaySeconds: record.DelaySeconds,
 		IsMultiSpec: record.IsMultiSpec, SpecName: record.SpecName, SpecValue: record.SpecValue, UserID: record.UserID,
+		UnitCostCents: record.UnitCostCents,
 	}
 }
 
@@ -235,10 +255,24 @@ func cardApplicationModel(record db.CardFull) cardsapp.Card {
 func cardDatabaseModel(card cardsapp.Card) db.CardFull {
 	return db.CardFull{
 		ID: card.ID, Name: card.Name, Type: card.Type, APIConfig: card.APIConfig,
-		TextContent: card.TextContent, DataContent: card.DataContent, ImageURL: card.ImageURL,
+		TextContent: card.TextContent, DataContent: card.DataContent, ImageURL: card.ImageURL, LibraryImageID: card.LibraryImageID,
 		Description: card.Description, Enabled: card.Enabled, DelaySeconds: card.DelaySeconds,
 		IsMultiSpec: card.IsMultiSpec, SpecName: card.SpecName, SpecValue: card.SpecValue, UserID: card.UserID,
+		UnitCostCents: card.UnitCostCents,
 	}
 }
 
 var _ cardsapp.Repository = (*CardsRepository)(nil)
+
+// ensureLibraryImage 确认卡券引用的图片库图片属于卡券所有者，引用他人或已删除的图片按校验错误处理。
+func (r *CardsRepository) ensureLibraryImage(ctx context.Context, card cardsapp.Card) error {
+	// owned、err 保存图片归属检查结果。
+	owned, err := libraryImageOwnedByUser(ctx, r.store, card.UserID, card.LibraryImageID)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return &cardsapp.ValidationError{Message: "图片库图片不存在"}
+	}
+	return nil
+}

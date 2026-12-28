@@ -3,6 +3,11 @@ import type { BuyerBlock } from './buyerBlockModels';
 import { parseCustomVariables } from './customVariables';
 import {
 AccountDetail,
+AgentReplyPayload,
+AgentReplyProtocol,
+AgentReplySettings,
+AgentReplyTestResult,
+AgentReplyTestStatus,
 AutomationAction,
 AutomationIssuesEnvelope,
 AutomationRulePageResponse,
@@ -13,6 +18,12 @@ DefaultReply,
 DefaultReplyResponse,
 Item,
 ItemGreetingRule,
+ItemFallbackRule,
+ItemFallbackPending,
+MessageFilter,
+ItemGroup,
+ItemGroupMember,
+ItemGroupPayload,
 DeliveryTemplate,
 DeliveryTemplateBinding,
 KeywordTypedResponse,
@@ -30,6 +41,7 @@ import { collectionFrom,objectFrom } from '../../../shared/http/contract';
 export type * from './models';
 import type { AuditDeliveredCard,AutomationAuditEvent,AutomationAuditPage,AutomationAuditQuery } from './auditModels';
 import { actionConfig, quantityModeFromConfig } from './quantityMode';
+import type { ContentCooldownPage, ContentCooldownReview } from './contentCooldownModels';
 
 /** 发货模板创建和更新请求体。 */
 interface DeliveryTemplateWritePayload {
@@ -377,6 +389,7 @@ export interface AutomationRunIssue {
   /** action_cursor 表示动作游标。 */ action_cursor: number;
   /** sent_count 表示已发送数量。 */ sent_count: number;
   /** updated_at 表示最后更新时间。 */ updated_at: string;
+  /** rule_deleted 表示规则已随商品删除，此时只能终止。 */ rule_deleted: boolean;
 }
 
 export interface DeferredAutomationIssue {
@@ -427,6 +440,10 @@ type KeywordRowPayload = {
     type: 'text' | 'image';
     /** 图片回复地址。 */
     image_url: string;
+    /** 图片库图片主键；0 表示未使用。 */
+    library_image_id: number;
+    /** 命中时是否通知人工客服；旧后端缺失时为 false。 */
+    notify_manual: boolean;
 };
 
 // normalizeKeywordExpressions 归一化服务端关键词表达式，并为历史单关键词响应提供回退值。
@@ -484,6 +501,8 @@ const normalizeKeywordRow = (item: any): KeywordRowPayload => {
         item_ids: itemIDs,
         type: item?.type === 'image' ? 'image' : 'text',
         image_url: typeof item?.image_url === 'string' ? item.image_url : '',
+        library_image_id: typeof item?.library_image_id === 'number' ? item.library_image_id : 0,
+        notify_manual: item?.notify_manual === true,
     };
 };
 
@@ -510,6 +529,8 @@ export const getReplyRules = async (cookieId?: string): Promise<ReplyRule[]> => 
         item_ids: Array.isArray(item.item_ids) ? item.item_ids : [],
         type: item.type === 'image' ? 'image' : 'text',
         image_url: item.image_url || '',
+        library_image_id: item.library_image_id || 0,
+        notify_manual: item.notify_manual,
     }));
 };
 
@@ -565,7 +586,9 @@ export const updateReplyRule = async (rule: Partial<ReplyRule>, cookieId: string
         item_id: itemIDs[0] || '',
         item_ids: itemIDs,
         type,
-        image_url: type === 'image' ? (rule.image_url || '') : '',
+        image_url: type === 'image' && !rule.library_image_id ? (rule.image_url || '') : '',
+        library_image_id: type === 'image' ? (rule.library_image_id || 0) : 0,
+        notify_manual: rule.notify_manual === true,
     };
     return rule.id
         ? runContractRequest(/* signal 控制关键词规则更新请求的取消和超时。 */ signal => contractClient.PUT('/api/v1/reply-rules/{cid}/typed/{id}', { params: { path: { cid: cookieId, id: String(rule.id) } }, body: payload as never, signal }))
@@ -597,7 +620,8 @@ export const getDefaultReply = async (cookieId: string): Promise<DefaultReply> =
     enabled: result.enabled || false,
     reply_content: result.reply_content || '',
     reply_once: result.reply_once || false,
-    reply_image_url: result.reply_image_url || ''
+    reply_image_url: result.reply_image_url || '',
+    reply_library_image_id: result.reply_library_image_id || 0
   };
 };
 
@@ -607,7 +631,8 @@ export const updateDefaultReply = async (cookieId: string, data: Partial<Default
     enabled: data.enabled ?? false,
     reply_content: data.reply_content || '',
     reply_once: data.reply_once ?? false,
-    reply_image_url: data.reply_image_url || ''
+    reply_image_url: data.reply_library_image_id ? '' : (data.reply_image_url || ''),
+    reply_library_image_id: data.reply_library_image_id || 0
   } as never, signal }));
 };
 
@@ -633,6 +658,7 @@ const normalizeItemGreeting = (raw: unknown): ItemGreetingRule => {
     enabled: dto.enabled === true,
     reply_content: typeof dto.reply_content === 'string' ? dto.reply_content : '',
     reply_image_url: typeof dto.reply_image_url === 'string' ? dto.reply_image_url : '',
+    reply_library_image_id: typeof dto.reply_library_image_id === 'number' ? dto.reply_library_image_id : 0,
     item_ids: Array.isArray(dto.item_ids) ? dto.item_ids.filter(/* itemID 是服务端返回的商品标识。 */ (itemID): itemID is string => typeof itemID === 'string') : [],
   };
 };
@@ -647,7 +673,7 @@ export const getItemGreetings = async (accountID?: string, options?: RequestCont
 // saveItemGreeting 创建（id 为 0）或更新商品首次回复规则，返回服务端确认的规则。
 export const saveItemGreeting = async (rule: ItemGreetingRule): Promise<ItemGreetingRule> => {
   // body 是创建和更新共用的请求载荷。
-  const body = { cookie_id: rule.cookie_id, name: rule.name, enabled: rule.enabled, reply_content: rule.reply_content, reply_image_url: rule.reply_image_url, item_ids: rule.item_ids };
+  const body = { cookie_id: rule.cookie_id, name: rule.name, enabled: rule.enabled, reply_content: rule.reply_content, reply_image_url: rule.reply_library_image_id ? '' : rule.reply_image_url, reply_library_image_id: rule.reply_library_image_id, item_ids: rule.item_ids };
   // response 保存写入接口返回的规则。
   const response = rule.id
     ? await runContractRequest(/* signal 控制首次回复规则更新请求的取消和超时。 */ signal => contractClient.PUT('/api/v1/reply-rules/greetings/{id}', { params: { path: { id: rule.id } }, body, signal }))
@@ -662,6 +688,281 @@ export const deleteItemGreeting = async (id: number): Promise<OperationResponse>
 // clearItemGreetingRecords 清空账号的首次回复发送记录，使买家下次咨询时重新触发。
 export const clearItemGreetingRecords = async (cookieID: string): Promise<OperationResponse> =>
   runContractRequest(/* signal 控制首次回复记录清理请求的取消和超时。 */ signal => contractClient.POST('/api/v1/reply-rules/greetings/clear-records/{cookie_id}', { params: { path: { cookie_id: cookieID } }, body: {} as never, signal }));
+
+/** normalizeItemFallback 将商品兜底传输对象收敛为本页表单模型。 */
+const normalizeItemFallback = (raw: unknown): ItemFallbackRule => {
+  // dto 保存边界适配器接收的规则数据。
+  const dto = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    cookie_id: typeof dto.cookie_id === 'string' ? dto.cookie_id : '',
+    item_id: typeof dto.item_id === 'string' ? dto.item_id : '',
+    enabled: dto.enabled === true,
+    reply_content: typeof dto.reply_content === 'string' ? dto.reply_content : '',
+  };
+};
+
+/** getItemFallbacks 读取当前用户指定账号的商品兜底规则。 */
+export const getItemFallbacks = async (accountID: string, options?: RequestControlOptions): Promise<ItemFallbackRule[]> => {
+  // rows 保存契约客户端返回的配置数组。
+  const rows = await runContractRequest(/* signal 在切换账号时取消旧请求。 */ signal => contractClient.GET('/api/v1/reply-rules/fallback', { params: { query: { cookie_id: accountID || undefined } }, signal }), options);
+  return rows.map(normalizeItemFallback);
+};
+
+/** saveItemFallback 覆盖一个账号商品的兜底配置，不启用闲鱼账号。 */
+export const saveItemFallback = (rule: ItemFallbackRule, options?: RequestControlOptions): Promise<OperationResponse> =>
+  runContractRequest(/* signal 控制单商品配置写入请求。 */ signal => contractClient.PUT('/api/v1/reply-rules/fallback/{cookie_id}/{item_id}', {
+    params: { path: { cookie_id: rule.cookie_id, item_id: rule.item_id } },
+    body: { enabled: rule.enabled, reply_content: rule.reply_content },
+    signal,
+  }), options);
+
+/** deleteItemFallback 删除配置但保留已发送/未知结果的一次性账本。 */
+export const deleteItemFallback = (accountID: string, itemID: string, options?: RequestControlOptions): Promise<OperationResponse> =>
+  runContractRequest(/* signal 控制商品兜底配置删除请求。 */ signal => contractClient.DELETE('/api/v1/reply-rules/fallback/{cookie_id}/{item_id}', { params: { path: { cookie_id: accountID, item_id: itemID } }, signal }), options);
+
+/** normalizeItemFallbackPending 只保留人工定位未知投递所需的非正文字段。 */
+const normalizeItemFallbackPending = (raw: unknown): ItemFallbackPending => {
+  // dto 保存契约客户端给出的未知投递摘要。
+  const dto = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    id: typeof dto.id === 'number' ? dto.id : 0,
+    cookie_id: typeof dto.cookie_id === 'string' ? dto.cookie_id : '',
+    chat_id: typeof dto.chat_id === 'string' ? dto.chat_id : '',
+    item_id: typeof dto.item_id === 'string' ? dto.item_id : '',
+    segments_sent: typeof dto.segments_sent === 'number' ? dto.segments_sent : 0,
+    segment_count: typeof dto.segment_count === 'number' ? dto.segment_count : 0,
+    template_changed: dto.template_changed === true,
+  };
+};
+
+/** getItemFallbackPending 读取指定账号或当前用户的未知发送摘要，不读取正文也不访问平台。 */
+export const getItemFallbackPending = async (accountID: string, options?: RequestControlOptions): Promise<ItemFallbackPending[]> => {
+  // rows 是只包含会话定位字段和确认段数的服务端列表。
+  const rows = await runContractRequest(/* signal 在切换账号或卸载时取消旧摘要查询。 */ signal => contractClient.GET('/api/v1/reply-rules/fallback-pending', { params: { query: { cookie_id: accountID || undefined } }, signal }), options);
+  return rows.map(normalizeItemFallbackPending);
+};
+
+/** resolveItemFallbackPending 保存用户核对结论，不调用消息发送端口。 */
+export const resolveItemFallbackPending = (id: number, confirmedSent: boolean, options?: RequestControlOptions): Promise<OperationResponse> =>
+  runContractRequest(/* signal 只控制本地核对结果写入；接口不会重发旧回复。 */ signal => contractClient.POST('/api/v1/reply-rules/fallback-pending/{id}/resolve', { params: { path: { id } }, body: { confirmed_sent: confirmedSent }, signal }), options);
+
+/** normalizeMessageFilter 只把具名服务端字段转换为过滤器 UI 模型。 */
+const normalizeMessageFilter = (raw: unknown): MessageFilter => {
+  // dto 保存边界适配器接收的规则对象。
+  const dto = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    id: typeof dto.id === 'number' ? dto.id : 0,
+    cookie_id: typeof dto.cookie_id === 'string' ? dto.cookie_id : '',
+    keyword: typeof dto.keyword === 'string' ? dto.keyword : '',
+    action: dto.action === 'skip_notify' ? 'skip_notify' : 'skip_reply',
+    enabled: dto.enabled === true,
+  };
+};
+
+/** getMessageFilters 读取指定账号或当前用户的过滤规则。 */
+export const getMessageFilters = async (accountID: string, options?: RequestControlOptions): Promise<MessageFilter[]> => {
+  // rows 保存契约客户端返回的过滤规则数组。
+  const rows = await runContractRequest(/* signal 在切换账号或关闭页面时取消旧查询。 */ signal => contractClient.GET('/api/v1/message-filters', { params: { query: { cookie_id: accountID || undefined } }, signal }), options);
+  return rows.map(normalizeMessageFilter);
+};
+
+/** saveMessageFilter 创建或更新单一用途过滤规则。 */
+export const saveMessageFilter = async (rule: MessageFilter, options?: RequestControlOptions): Promise<MessageFilter> => {
+  // body 明确挑选本地规则可写字段。
+  const body = { cookie_id: rule.cookie_id, keyword: rule.keyword, action: rule.action, enabled: rule.enabled };
+  // response 按新建/更新分别从同一 API adapter 返回。
+  const response = rule.id
+    ? await runContractRequest(/* signal 控制当前过滤规则更新。 */ signal => contractClient.PUT('/api/v1/message-filters/{id}', { params: { path: { id: rule.id } }, body, signal }), options)
+    : await runContractRequest(/* signal 控制当前过滤规则创建。 */ signal => contractClient.POST('/api/v1/message-filters', { body, signal }), options);
+  return normalizeMessageFilter(response);
+};
+
+/** deleteMessageFilter 删除用户已确认的本地过滤规则。 */
+export const deleteMessageFilter = (id: number, options?: RequestControlOptions): Promise<OperationResponse> =>
+  runContractRequest(/* signal 控制单条过滤规则删除。 */ signal => contractClient.DELETE('/api/v1/message-filters/{id}', { params: { path: { id } }, signal }), options);
+
+// AGENT_REPLY_TEST_STATUSES 是连接测试允许的诊断状态，未知值按不可达处理。
+const AGENT_REPLY_TEST_STATUSES: readonly AgentReplyTestStatus[] = ['ok', 'http_error', 'invalid_response', 'unreachable'];
+
+// AGENT_REPLY_PROTOCOLS 是允许的回复协议，未知值按历史默认 v1 处理。
+const AGENT_REPLY_PROTOCOLS: readonly AgentReplyProtocol[] = ['v1', 'openai', 'anthropic', 'dify', 'fastgpt'];
+
+// normalizeAgentReplySettings 把服务端配置 DTO 归一为 UI 模型，缺失字段使用与后端一致的默认值。
+const normalizeAgentReplySettings = (raw: unknown, accountID: string): AgentReplySettings => {
+  // dto 是待归一的原始配置对象。
+  const dto = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    cookie_id: typeof dto.cookie_id === 'string' && dto.cookie_id ? dto.cookie_id : accountID,
+    enabled: dto.enabled === true,
+    endpoint_url: typeof dto.endpoint_url === 'string' ? dto.endpoint_url : '',
+    token_configured: dto.token_configured === true,
+    request_timeout_seconds: typeof dto.request_timeout_seconds === 'number' ? dto.request_timeout_seconds : 15,
+    max_session_seconds: typeof dto.max_session_seconds === 'number' ? dto.max_session_seconds : 120,
+    order_context_enabled: dto.order_context_enabled === true,
+    protocol: AGENT_REPLY_PROTOCOLS.find(/* candidate 是允许的回复协议。 */ candidate => candidate === dto.protocol) ?? 'v1',
+    model: typeof dto.model === 'string' ? dto.model : '',
+    system_prompt: typeof dto.system_prompt === 'string' ? dto.system_prompt : '',
+  };
+};
+
+// agentReplyTokenBody 把表单的令牌命令转换为请求体；只有 replace 才携带令牌明文。
+const agentReplyTokenBody = (payload: AgentReplyPayload) => ({ action: payload.token_action, value: payload.token_action === 'replace' ? payload.token_value : '' });
+
+// getAgentReplySettings 读取账号的 Agent 回复配置；未保存过时服务端返回默认关闭值。
+export const getAgentReplySettings = async (accountID: string, options?: RequestControlOptions): Promise<AgentReplySettings> => {
+  // response 保存配置读取接口的成功响应。
+  const response = await runContractRequest(/* signal 控制 Agent 配置读取的取消和超时。 */ signal => contractClient.GET('/api/v1/agent-replies/{cookie_id}', { params: { path: { cookie_id: accountID } }, signal }), options) as unknown;
+  return normalizeAgentReplySettings(response, accountID);
+};
+
+// saveAgentReplySettings 保存账号的 Agent 回复配置，返回服务端确认的配置（不含令牌）。
+export const saveAgentReplySettings = async (accountID: string, payload: AgentReplyPayload): Promise<AgentReplySettings> => {
+  // response 保存配置写入接口返回的配置摘要。
+  const response = await runContractRequest(/* signal 控制 Agent 配置保存请求的取消和超时。 */ signal => contractClient.PUT('/api/v1/agent-replies/{cookie_id}', {
+    params: { path: { cookie_id: accountID } },
+    body: {
+      enabled: payload.enabled,
+      endpoint_url: payload.endpoint_url,
+      request_timeout_seconds: payload.request_timeout_seconds,
+      max_session_seconds: payload.max_session_seconds,
+      order_context_enabled: payload.order_context_enabled,
+      protocol: payload.protocol,
+      model: payload.model,
+      system_prompt: payload.system_prompt,
+      token: agentReplyTokenBody(payload),
+    },
+    signal,
+  })) as unknown;
+  return normalizeAgentReplySettings(response, accountID);
+};
+
+// testAgentReplyConnection 用表单草稿向 Agent 发送一次 ping；retain 令牌时服务端使用已保存令牌。
+export const testAgentReplyConnection = async (accountID: string, payload: AgentReplyPayload, options?: RequestControlOptions): Promise<AgentReplyTestResult> => {
+  // response 保存连接测试接口的诊断响应。
+  const response = await runContractRequest(/* signal 控制 Agent 连接测试的取消和超时。 */ signal => contractClient.POST('/api/v1/agent-replies/{cookie_id}/test', {
+    params: { path: { cookie_id: accountID } },
+    body: { endpoint_url: payload.endpoint_url, request_timeout_seconds: payload.request_timeout_seconds, protocol: payload.protocol, model: payload.model, token: agentReplyTokenBody(payload) },
+    signal,
+  }), options) as unknown;
+  // dto 是待归一的诊断对象。
+  const dto = (response && typeof response === 'object' ? response : {}) as Record<string, unknown>;
+  // status 是校验后的诊断状态，未知值退回不可达。
+  const status = AGENT_REPLY_TEST_STATUSES.find(/* candidate 是允许的诊断状态。 */ candidate => candidate === dto.status) ?? 'unreachable';
+  return {
+    status,
+    status_code: typeof dto.status_code === 'number' ? dto.status_code : 0,
+    duration_ms: typeof dto.duration_ms === 'number' ? dto.duration_ms : 0,
+    handled: dto.handled === true,
+    working: dto.working === true,
+    reply_count: typeof dto.reply_count === 'number' ? dto.reply_count : 0,
+  };
+};
+
+// normalizeItemGroupMembers 把服务端分组成员归一为账号-商品组合：优先 items/members 的
+// {cookie_id,item_id} 记录；只有旧 item_ids 时账号记为空串。重复组合只保留一份。
+const normalizeItemGroupMembers = (dto: Record<string, unknown>): ItemGroupMember[] => {
+  // members 保存去重后的成员组合，顺序与服务端一致。
+  const members: ItemGroupMember[] = [];
+  // seen 记录已收录的账号-商品键，避免重复成员。
+  const seen = new Set<string>();
+  // pushMember 收录一件成员，空商品标识与重复组合直接丢弃；cookieID、itemID 是成员的账号与商品标识。
+  const pushMember = (cookieID: string, itemID: string) => {
+    if (!itemID) return;
+    // memberKey 是成员的账号-商品键。
+    const memberKey = `${cookieID}-${itemID}`;
+    if (seen.has(memberKey)) return;
+    seen.add(memberKey);
+    members.push({ cookie_id: cookieID, item_id: itemID });
+  };
+  // rawMembers 是服务端返回的成员记录数组，字段名 items 与 members 都接受。
+  const rawMembers = Array.isArray(dto.items) ? dto.items : Array.isArray(dto.members) ? dto.members : null;
+  if (rawMembers) {
+    for (const /* candidate 是服务端返回的一条成员记录候选。 */ candidate of rawMembers) {
+      if (typeof candidate === 'string' || typeof candidate === 'number') {
+        pushMember('', String(candidate).trim());
+      } else if (candidate && typeof candidate === 'object') {
+        // record 是成员记录对象，账号与商品标识字段的下划线与驼峰写法都接受。
+        const record = candidate as Record<string, unknown>;
+        // cookieID 是成员所属账号标识，缺失时为空串。
+        const cookieID = typeof record.cookie_id === 'string' || typeof record.cookie_id === 'number' ? String(record.cookie_id).trim()
+          : typeof record.cookieId === 'string' || typeof record.cookieId === 'number' ? String(record.cookieId).trim() : '';
+        // itemID 是成员商品标识，缺失时为空串并被丢弃。
+        const itemID = typeof record.item_id === 'string' || typeof record.item_id === 'number' ? String(record.item_id).trim()
+          : typeof record.itemId === 'string' || typeof record.itemId === 'number' ? String(record.itemId).trim() : '';
+        pushMember(cookieID, itemID);
+      }
+    }
+    return members;
+  }
+  if (Array.isArray(dto.item_ids)) {
+    for (const /* candidate 是旧形状的单个成员商品标识候选。 */ candidate of dto.item_ids) {
+      if (typeof candidate === 'string' || typeof candidate === 'number') pushMember('', String(candidate).trim());
+    }
+  }
+  return members;
+};
+
+// normalizeItemGroup 把服务端分组 DTO 归一为 UI 模型，缺失字段使用与全局 Agent 配置一致的默认值。
+const normalizeItemGroup = (raw: unknown): ItemGroup => {
+  // dto 是待归一的原始分组对象；写入接口可能以 data/group 包裹返回，先解开一层。
+  const dto = (objectFrom<Record<string, unknown>>(raw, ['data', 'group', 'result']) || {}) as Record<string, unknown>;
+  return {
+    id: typeof dto.id === 'string' || typeof dto.id === 'number' ? String(dto.id) : '',
+    name: typeof dto.name === 'string' ? dto.name : '',
+    enabled: dto.enabled === true,
+    endpoint_url: typeof dto.endpoint_url === 'string' ? dto.endpoint_url : '',
+    token_configured: dto.token_configured === true,
+    request_timeout_seconds: typeof dto.request_timeout_seconds === 'number' ? dto.request_timeout_seconds : 15,
+    max_session_seconds: typeof dto.max_session_seconds === 'number' ? dto.max_session_seconds : 120,
+    order_context_enabled: dto.order_context_enabled === true,
+    protocol: AGENT_REPLY_PROTOCOLS.find(/* candidate 是允许的回复协议。 */ candidate => candidate === dto.protocol) ?? 'v1',
+    model: typeof dto.model === 'string' ? dto.model : '',
+    system_prompt: typeof dto.system_prompt === 'string' ? dto.system_prompt : '',
+    items: normalizeItemGroupMembers(dto),
+  };
+};
+
+// itemGroupWriteBody 把表单载荷转换为配置写入请求体；只有 replace 命令才携带令牌明文，其余命令 token 为空串。
+// 成员不在配置请求中提交，保存配置不会触碰组内商品。
+const itemGroupWriteBody = (payload: ItemGroupPayload) => ({
+  name: payload.name,
+  enabled: payload.enabled,
+  endpoint_url: payload.endpoint_url,
+  request_timeout_seconds: payload.request_timeout_seconds,
+  max_session_seconds: payload.max_session_seconds,
+  order_context_enabled: payload.order_context_enabled,
+  protocol: payload.protocol,
+  model: payload.model,
+  system_prompt: payload.system_prompt,
+  token_action: payload.token_action,
+  token: payload.token_action === 'replace' ? payload.token_value : '',
+});
+
+// getItemGroups 读取商品分组列表；服务端直接返回数组，{groups:[...]} 等包裹形状一并兼容。
+export const getItemGroups = async (options?: RequestControlOptions): Promise<ItemGroup[]> => {
+  // response 保存分组列表接口的成功响应。
+  const response = await runContractRequest(/* signal 控制商品分组列表读取的取消和超时。 */ signal => contractClient.GET('/api/v1/item-groups', { signal }), options) as unknown;
+  return collectionFrom<unknown>(response, ['groups', 'data', 'items']).map(normalizeItemGroup);
+};
+
+// createItemGroup 新建商品分组，返回服务端确认的分组（含新分组标识）。
+export const createItemGroup = async (payload: ItemGroupPayload): Promise<ItemGroup> => {
+  // response 保存新建接口返回的分组摘要。
+  const response = await runContractRequest(/* signal 控制商品分组创建请求的取消和超时。 */ signal => contractClient.POST('/api/v1/item-groups', { body: itemGroupWriteBody(payload), signal })) as unknown;
+  return normalizeItemGroup(response);
+};
+
+// updateItemGroup 更新已有商品分组的配置，返回服务端确认的分组。
+export const updateItemGroup = async (groupID: string, payload: ItemGroupPayload): Promise<ItemGroup> => {
+  // response 保存更新接口返回的分组摘要。
+  const response = await runContractRequest(/* signal 控制商品分组更新请求的取消和超时。 */ signal => contractClient.PUT('/api/v1/item-groups/{group_id}', { params: { path: { group_id: groupID } }, body: itemGroupWriteBody(payload), signal })) as unknown;
+  return normalizeItemGroup(response);
+};
+
+// deleteItemGroup 删除商品分组；组内商品删除后回到未分组状态，走账号全局 Agent。
+export const deleteItemGroup = async (groupID: string): Promise<void> => {
+  await runContractRequest(/* signal 控制商品分组删除请求的取消和超时。 */ signal => contractClient.DELETE('/api/v1/item-groups/{group_id}', { params: { path: { group_id: groupID } }, signal }));
+};
 
 // normalizeAuditEvent 把传输层事件转换为 UI 模型；秒级时间换算为毫秒。
 const normalizeAuditEvent = (item: AutomationAuditEventTransport): AutomationAuditEvent => ({
@@ -766,3 +1067,35 @@ export const exportBuyerBlocks = async (accountID: string, options?: RequestCont
   const result = await contractClient.GET('/api/v1/buyer-blocks/export', { params: { query: { cookie_id: accountID || undefined } }, parseAs: 'blob', signal });
   return result as unknown as { /** data 是二进制文件。 */ data?: Blob; /** error 是统一错误。 */ error?: unknown; /** response 是 HTTP 元信息。 */ response: Response };
 }, options);
+
+/** getReplyProtection 只读取账号本地人工接管设置，停用账号也可配置。 */
+export const getReplyProtection = (accountID: string, options?: RequestControlOptions) => runContractRequest(/* signal 取消旧账号读取。 */ signal => contractClient.GET('/api/v1/chat/reply-protection', { params: { query: { account_id: accountID } }, signal }), options);
+
+/** saveReplyProtection 保存独立的人工接管分钟数，不触发账号启用或订单暂停。 */
+export const saveReplyProtection = (accountID: string, minutes: number, options?: RequestControlOptions) => runContractRequest(/* signal 取消反馈但不能撤回已提交配置。 */ signal => contractClient.PUT('/api/v1/chat/reply-protection', { body: { account_id: accountID, manual_pause_minutes: minutes }, signal }), options);
+
+/** getContentCooldown 将生成契约的设置转换为 UI 使用的秒数，不读取人工接管配置。 */
+export const getContentCooldown = async (accountID: string, options?: RequestControlOptions): Promise<number> => {
+  // settings 只在 adapter 内保留 transport 形状。
+  const settings = await runContractRequest(/* signal 控制本账号配置读取。 */ signal => contractClient.GET('/api/v1/chat/content-cooldown', { params: { query: { account_id: accountID } }, signal }), options);
+  return settings.seconds;
+};
+
+/** saveContentCooldown 保存独立秒数，返回服务端确认值，零不会解除未知结果。 */
+export const saveContentCooldown = async (accountID: string, seconds: number, options?: RequestControlOptions): Promise<number> => {
+  // settings 是本次明确配置提交后的 transport 回读。
+  const settings = await runContractRequest(/* signal 取消当前保存反馈。 */ signal => contractClient.PUT('/api/v1/chat/content-cooldown', { body: { account_id: accountID, seconds }, signal }), options);
+  return settings.seconds;
+};
+
+/** listContentCooldownReviews 把生成 transport 转换为页面模型，不读取正文或摘要键。 */
+export const listContentCooldownReviews = async (accountID: string, offset: number, options?: RequestControlOptions): Promise<ContentCooldownPage> => {
+  // page 是固定二十条的本地保护分页。
+  const page = await runContractRequest(/* signal 在翻页/切账号时取消旧读取。 */ signal => contractClient.GET('/api/v1/chat/content-cooldown/reviews', { params: { query: { account_id: accountID, limit: 20, offset } }, signal }), options);
+  return { total: page.total, limit: page.limit, offset: page.offset, items: page.items.map(/* item 转换定位字段，摘要和正文不进入 UI。 */ item => ({ id: item.id, version: item.version, chatID: item.chat_id, messageKey: item.message_key, claimedAt: item.claimed_at })) };
+};
+
+/** resolveContentCooldownReview 只提交用户已明确核对的状态，不重发消息或访问平台。 */
+export const resolveContentCooldownReview = async (accountID: string, review: ContentCooldownReview, options?: RequestControlOptions): Promise<void> => {
+  await runContractRequest(/* signal 控制解除请求反馈；服务器仍用版本比较防重复。 */ signal => contractClient.POST('/api/v1/chat/content-cooldown/reviews/{claim_id}/resolve', { params: { path: { claim_id: review.id } }, body: { account_id: accountID, expected_version: review.version, confirmed: true }, signal }), options);
+};

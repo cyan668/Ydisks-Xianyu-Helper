@@ -16,6 +16,9 @@ import (
 // sellerCloseAPI 是 Cookie 签名的卖家关单接口，不是 ISV accessToken 接口。
 const sellerCloseAPI = "https://h5api.m.goofish.com/h5/mtop.taobao.idle.trade.merchant.close.by.seller/2.0/"
 
+// SellerCloseAPIName 是卖家关单协议名，供 MTOP 状态模拟器登记同一实际接口。
+const SellerCloseAPIName = "mtop.taobao.idle.trade.merchant.close.by.seller"
+
 // CloseOrderBySellerContext 对 orderID 只发送一次关单请求；cookiesStr 明文仅用于本次签名与响应 Cookie 合并。
 // 返回平台明确成功、ret、更新后的 Cookie 和请求错误；不刷新 Token、不自动重试不确定交易。
 func (c *ClientImpl) CloseOrderBySellerContext(ctx context.Context, cookiesStr, orderID string) (bool, []string, string, error) {
@@ -46,7 +49,7 @@ func (c *ClientImpl) CloseOrderBySellerContext(ctx context.Context, cookiesStr, 
 	// timestamp 是本次请求毫秒时间戳。
 	timestamp := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	// query 使用与签名一致的应用键和接口版本。
-	query := url.Values{"jsv": {"2.7.2"}, "appKey": {protocol.SignAppKey}, "t": {timestamp}, "sign": {protocol.GenerateSign(timestamp, protocol.SignToken(signingCookies), string(data))}, "api": {"mtop.taobao.idle.trade.merchant.close.by.seller"}, "v": {"2.0"}, "type": {"originaljson"}, "dataType": {"json"}, "accountSite": {"xianyu"}, "timeout": {"20000"}, "sessionOption": {"AutoLoginOnly"}, "spm_cnt": {"a21107h.44911108.0.0"}, "spm_pre": {"a21107h.44911108.0.0"}}
+	query := url.Values{"jsv": {"2.7.2"}, "appKey": {protocol.SignAppKey}, "t": {timestamp}, "sign": {protocol.GenerateSign(timestamp, protocol.SignToken(signingCookies), string(data))}, "api": {SellerCloseAPIName}, "v": {"2.0"}, "type": {"originaljson"}, "dataType": {"json"}, "accountSite": {"xianyu"}, "timeout": {"20000"}, "sessionOption": {"AutoLoginOnly"}, "spm_cnt": {"a21107h.44911108.0.0"}, "spm_pre": {"a21107h.44911108.0.0"}}
 	// request、err 为唯一一次平台出站请求，始终经过账号级节流传输层。
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"?"+query.Encode(), strings.NewReader(url.Values{"data": {string(data)}}.Encode()))
 	if err != nil {

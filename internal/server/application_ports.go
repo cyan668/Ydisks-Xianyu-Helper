@@ -7,6 +7,7 @@ import (
 
 	accountapp "xianyu-go/internal/application/account"
 	adminapp "xianyu-go/internal/application/admin"
+	agentreplyapp "xianyu-go/internal/application/agentreply"
 	analyticsapp "xianyu-go/internal/application/analytics"
 	automationapp "xianyu-go/internal/application/automation"
 	cardsapp "xianyu-go/internal/application/cards"
@@ -16,7 +17,6 @@ import (
 	itemgreetingapp "xianyu-go/internal/application/itemgreeting"
 	itemapp "xianyu-go/internal/application/items"
 	keywordsapp "xianyu-go/internal/application/keywords"
-	libraryapp "xianyu-go/internal/application/library"
 	logsapp "xianyu-go/internal/application/logs"
 	notificationsapp "xianyu-go/internal/application/notifications"
 	orderapp "xianyu-go/internal/application/orders"
@@ -65,6 +65,13 @@ type OrdersPort interface {
 	Update(context.Context, int64, string, orderapp.UpdateRequest) error
 	Import(context.Context, int64, []orderapp.ImportOrder) (orderapp.ImportResult, error)
 	ManualShip(context.Context, orderapp.ManualShipRequest) (orderapp.ManualShipResult, error)
+	AdjustPrice(context.Context, orderapp.AdjustPriceRequest) (orderapp.AdjustPriceResult, error)
+	// ApproveOwnership 记录用户把错绑订单改挂到目标账号的确认，只写数据库。
+	ApproveOwnership(ctx context.Context, userID int64, orderID, targetCookieID string) (orderapp.OwnershipApproval, error)
+	// RevokeOwnership 撤销用户对订单的改挂确认，没有确认时幂等成功。
+	RevokeOwnership(ctx context.Context, userID int64, orderID string) error
+	// SendReviewGift 在评价卡片漏收时为订单补发一次评价赠品，与评价卡片共用防重。
+	SendReviewGift(ctx context.Context, userID int64, orderID string) (orderapp.ReviewGiftOutcome, error)
 }
 
 // OrderRefreshJobsPort 定义订单刷新任务 HTTP 接口所需的最小能力。
@@ -98,7 +105,7 @@ type ItemBatchManagementPort interface {
 
 // ItemCategoryRecommendationPort 定义批量发布类目推荐能力。
 type ItemCategoryRecommendationPort interface {
-	Recommend(context.Context, int64, string, string) (itemapp.BatchPreviewCategory, error)
+	Recommend(context.Context, int64, string, string) (itemapp.CategoryRecommendation, error)
 }
 
 // ItemBatchPreviewPersistencePort 定义批量预检结果保存能力。
@@ -116,22 +123,6 @@ type ItemBatchLocalPublishPort interface {
 type ItemSyncPort interface {
 	SyncAll(context.Context, itemapp.SyncQuery) (itemapp.SyncAllResult, error)
 	SyncPage(context.Context, itemapp.SyncQuery) (itemapp.SyncPageResult, error)
-}
-
-// ItemCatalogPort 定义商品目录读取能力。
-type ItemCatalogPort interface {
-	ListForUser(context.Context, int64, string) ([]itemapp.CatalogItem, error)
-	ListByCookie(context.Context, string) ([]itemapp.CatalogItem, error)
-	Get(context.Context, string, string) (itemapp.CatalogItem, error)
-}
-
-// ItemCatalogMutationPort 定义商品目录写入能力。
-type ItemCatalogMutationPort interface {
-	Create(context.Context, string, itemapp.CatalogWriteInput) error
-	Update(context.Context, string, string, itemapp.CatalogPatchInput) error
-	Delete(context.Context, string, string) error
-	SetMultiSpec(context.Context, string, string, bool) error
-	SetMultiQuantity(context.Context, string, string, bool) error
 }
 
 // ItemAISettingsPort 定义商品级 AI 配置读取与保存能力。
@@ -236,6 +227,7 @@ type ChatPort interface {
 	RefreshHistory(context.Context, string, string, int64, int, chatapp.Session) (chatapp.HistoryPage, error)
 	SendText(context.Context, chatapp.OutgoingInput) (*chatapp.Message, error)
 	SendImage(context.Context, chatapp.ImageInput) (*chatapp.Message, error)
+	SendLibraryImage(context.Context, chatapp.LibraryImageInput) (*chatapp.Message, error)
 	ListStoredMessages(context.Context, int64, string, string, int64, int) (chatapp.Page, error)
 	ListSessions(context.Context, int64, string, int) ([]chatapp.Session, error)
 	ListSessionPage(context.Context, int64, string, *chatapp.SessionCursor, int) (chatapp.SessionPage, error)
@@ -250,6 +242,7 @@ type ChatPort interface {
 	RefreshSessionIdentities(context.Context, string, []chatapp.Session) ([]chatapp.Session, error)
 	ListQuickReplies(context.Context, int64, string) ([]chatapp.QuickReply, error)
 	CreateQuickReply(context.Context, int64, string, string) (chatapp.QuickReply, error)
+	CreateQuickReplyWithImage(context.Context, int64, string, string, int64) (chatapp.QuickReply, error)
 	DeleteQuickReply(context.Context, int64, string, int64) error
 	GetBuyerNote(context.Context, int64, string, string) (chatapp.BuyerNote, error)
 	SaveBuyerNote(context.Context, int64, string, string, string) (chatapp.BuyerNote, error)
@@ -272,9 +265,11 @@ type NotificationChannelsPort interface {
 	ListBindings(context.Context, int64) ([]notificationsapp.BindingSummary, error)
 	GetBindingIDs(context.Context, int64, string) ([]int64, error)
 	SetBindings(context.Context, int64, string, []int64) error
+	SetChannelAccounts(context.Context, int64, int64, []string) error
 	SetSingleBinding(context.Context, int64, string, int64, bool) error
 	DeleteBinding(context.Context, int64, int64) error
 	DeleteAccountBindings(context.Context, int64, string) error
+	FeishuAppNotificationPort
 }
 
 // AnalyticsPort 定义仪表盘和订单分析能力。
@@ -336,6 +331,8 @@ type CardsPort interface {
 	Create(context.Context, int64, cardsapp.Draft) (int64, error)
 	Update(context.Context, int64, int64, cardsapp.Draft) error
 	Delete(context.Context, int64, int64) error
+	// DeleteRestricted 供访问令牌删除卡券组，拒绝 API 卡。
+	DeleteRestricted(context.Context, int64, int64) error
 	AppendData(context.Context, int64, int64, string) (int, error)
 	// ListSaleRecords 分页读取所属卡密组的售出记录。
 	ListSaleRecords(context.Context, int64, int64, cardsapp.SaleListInput) (cardsapp.SalePage, error)
@@ -343,8 +340,8 @@ type CardsPort interface {
 	ExportUnsold(context.Context, int64, int64) (cardsapp.Export, error)
 	// ExportSold 导出卡密组的售出记录 CSV。
 	ExportSold(context.Context, int64, int64) (cardsapp.Export, error)
-	// SaleRecordsByOrder 读取某账号某订单已发出的卡密；调用方必须先确认订单归属。
-	SaleRecordsByOrder(context.Context, int64, string, string) ([]cardsapp.SaleRecord, error)
+	// SaleRecordsByOrder 读取用户名下某订单已发出的卡密（不限发出账号）；调用方必须先确认订单归属。
+	SaleRecordsByOrder(context.Context, int64, string) ([]cardsapp.SaleRecord, error)
 }
 
 // APIRequestTesterPort 定义卡券 API 测试请求所需的最小应用能力。
@@ -370,18 +367,11 @@ type ItemGreetingsPort interface {
 	ClearRecords(context.Context, int64, string) error
 }
 
-// LibraryPort 定义本地资源库能力：图片库、商品模板，以及「模板 × 账号」发布预检。
-type LibraryPort interface {
-	ListImages(context.Context, int64) ([]libraryapp.Image, error)
-	UploadImages(context.Context, int64, []libraryapp.ImageUpload) ([]libraryapp.UploadResult, error)
-	ImageContent(context.Context, int64, int64) (libraryapp.Image, []byte, error)
-	DeleteImage(context.Context, int64, int64) error
-	ListTemplates(context.Context, int64) ([]libraryapp.Template, error)
-	GetTemplate(context.Context, int64, int64) (libraryapp.Template, error)
-	CreateTemplate(context.Context, libraryapp.Template) (libraryapp.Template, error)
-	UpdateTemplate(context.Context, libraryapp.Template) (libraryapp.Template, error)
-	DeleteTemplate(context.Context, int64, int64) error
-	PreviewPublish(context.Context, libraryapp.PublishPreviewInput) (itemapp.BatchPreviewPersistenceResult, error)
+// AgentReplyPort 定义账号外部 Agent 回复配置与连接测试能力。
+type AgentReplyPort interface {
+	Get(context.Context, int64, string) (agentreplyapp.Settings, error)
+	Update(context.Context, int64, string, agentreplyapp.Draft) (agentreplyapp.Settings, error)
+	Test(context.Context, int64, string, agentreplyapp.TestInput) (agentreplyapp.TestResult, error)
 }
 
 // KeywordsPort 定义关键词与指定商品回复能力。
@@ -396,6 +386,14 @@ type KeywordsPort interface {
 	GetItemReply(context.Context, int64, string, string) (keywordsapp.ItemReply, error)
 	SetItemReply(context.Context, int64, string, string, string) error
 	DeleteItemReply(context.Context, int64, string, string) error
+	ListItemFallbacks(context.Context, int64, string) ([]keywordsapp.ItemFallback, error)
+	SaveItemFallback(context.Context, int64, keywordsapp.ItemFallback) error
+	DeleteItemFallback(context.Context, int64, string, string) error
+	ListItemFallbackPending(context.Context, int64, string) ([]keywordsapp.ItemFallbackPending, error)
+	ResolveItemFallbackPending(context.Context, int64, int64, bool) error
+	ListMessageFilters(context.Context, int64, string) ([]keywordsapp.MessageFilter, error)
+	SaveMessageFilter(context.Context, int64, keywordsapp.MessageFilter) (keywordsapp.MessageFilter, error)
+	DeleteMessageFilter(context.Context, int64, int64) error
 }
 
 // SettingsPort 定义系统、用户和账号 AI 设置能力。
@@ -411,8 +409,8 @@ type SettingsPort interface {
 	ListAIReply(context.Context, int64) ([]settingsapp.AIReplySettings, error)
 	GetAIReply(context.Context, int64, string) (settingsapp.AIReplySettings, error)
 	UpsertAIReply(context.Context, int64, string, settingsapp.AIReplySettings) error
-	ListAIModels(context.Context, int64, string, string) ([]string, error)
-	TestAIConnection(context.Context, int64, string, string, string) (settingsapp.AIConnectionTestResult, error)
+	ListAIModels(context.Context, int64, string, string, string) ([]string, error)
+	TestAIConnection(context.Context, int64, string, string, string, string) (settingsapp.AIConnectionTestResult, error)
 }
 
 // AdminPort 定义管理员用户与统计能力。
@@ -453,6 +451,10 @@ type ApplicationPorts struct {
 	itemCatalog ItemCatalogPort
 	// itemCatalogMutation 是商品目录写入用例。
 	itemCatalogMutation ItemCatalogMutationPort
+	// itemPlatformLifecycle 是商品平台下架用例。
+	itemPlatformLifecycle ItemPlatformLifecyclePort
+	// itemStock 是商品库存读取与修改用例。
+	itemStock ItemStockPort
 	// itemAISettings 是商品级 AI 配置用例。
 	itemAISettings ItemAISettingsPort
 	// accountLogin 是 Cookie 与二维码登录用例 Port。
@@ -475,8 +477,12 @@ type ApplicationPorts struct {
 	accountProfile AccountProfilePort
 	// accountLongLogin 是账号长登录设置用例。
 	accountLongLogin AccountLongLoginPort
+	// credentialVerification 是续期安全验证用例。
+	credentialVerification CredentialVerificationPort
 	// accountSettings 是账号设置用例。
 	accountSettings AccountSettingsPort
+	// accountProxies 是账号级 IP 代理用例；可选，未装配时相关接口返回 503。
+	accountProxies AccountProxiesPort
 	// accountRuntime 是账号运行时状态用例。
 	accountRuntime AccountRuntimePort
 	// accountSummaries 是账号摘要用例。
@@ -511,16 +517,24 @@ type ApplicationPorts struct {
 	itemGreetings ItemGreetingsPort
 	// buyerBlocks 提供交易黑名单管理用例。
 	buyerBlocks BuyerBlocksPort
+	// agentReplies 是账号外部 Agent 回复配置与连接测试用例。
+	agentReplies AgentReplyPort
+	// itemGroups 是商品分组用例；可选，未装配时相关接口返回 503。
+	itemGroups ItemGroupsPort
 	// library 是本地资源库用例。
 	library LibraryPort
-	// keywords 是关键词回复用例。
+	// keywords 是关键词、商品兜底与消息过滤共用的规则用例。
 	keywords KeywordsPort
 	// settings 是系统设置用例。
 	settings SettingsPort
+	// networkAccess 是局域网访问开关用例。
+	networkAccess NetworkAccessPort
 	// admin 是管理员用户与统计用例。
 	admin AdminPort
 	// runtimeLogs 是管理员运行日志查询用例。
 	runtimeLogs RuntimeLogsPort
+	// apiAccessTokens 是当前用户管理外部 API 访问令牌的用例。
+	apiAccessTokens APIAccessTokensPort
 }
 
 // ApplicationPortsInput 是组合根向 HTTP transport 交付的完整应用 Port 快照。
@@ -537,6 +551,8 @@ type ApplicationPortsInput struct {
 	ItemSync                    ItemSyncPort
 	ItemCatalog                 ItemCatalogPort
 	ItemCatalogMutation         ItemCatalogMutationPort
+	ItemPlatformLifecycle       ItemPlatformLifecyclePort
+	ItemStock                   ItemStockPort
 	ItemAISettings              ItemAISettingsPort
 	AccountLogin                AccountLoginPort
 	QRLogin                     QRLoginPort
@@ -548,7 +564,9 @@ type ApplicationPortsInput struct {
 	AccountDelete               AccountDeletePort
 	AccountProfile              AccountProfilePort
 	AccountLongLogin            AccountLongLoginPort
+	CredentialVerification      CredentialVerificationPort
 	AccountSettings             AccountSettingsPort
+	AccountProxies              AccountProxiesPort
 	AccountRuntime              AccountRuntimePort
 	AccountSummaries            AccountSummaryPort
 	AccountTasks                AccountTasksPort
@@ -562,17 +580,25 @@ type ApplicationPortsInput struct {
 	DeliveryTemplates           DeliveryTemplatesPort
 	Cards                       CardsPort
 	// RuntimeLogs 是管理员运行日志查询用例。
-	RuntimeLogs            RuntimeLogsPort
+	RuntimeLogs RuntimeLogsPort
+	// APIAccessTokens 是当前用户管理外部 API 访问令牌的用例。
+	APIAccessTokens        APIAccessTokensPort
 	APIRequestTester       APIRequestTesterPort
 	PublishAutomationRules PublishAutomationRulesPort
 	DefaultReplies         DefaultRepliesPort
 	ItemGreetings          ItemGreetingsPort
-	// BuyerBlocks 是交易黑名单应用服务。
+	// AgentReplies 是账号外部 Agent 回复配置与连接测试用例。
+	AgentReplies AgentReplyPort
+	// BuyerBlocks 提供交易黑名单管理。
 	BuyerBlocks BuyerBlocksPort
-	Library     LibraryPort
-	Keywords    KeywordsPort
-	Settings    SettingsPort
-	Admin       AdminPort
+	// ItemGroups 是商品分组用例；可选，未装配时相关接口返回 503。
+	ItemGroups ItemGroupsPort
+	Library    LibraryPort
+	Keywords   KeywordsPort
+	Settings   SettingsPort
+	// NetworkAccess 是局域网访问开关用例。
+	NetworkAccess NetworkAccessPort
+	Admin         AdminPort
 }
 
 // NewApplicationPorts 将组合根已经验证的用例依赖冻结为 Server 私有快照。
@@ -582,16 +608,16 @@ func NewApplicationPorts(input ApplicationPortsInput) *ApplicationPorts {
 		itemSinglePublish: input.ItemSinglePublish, itemBatchPreview: input.ItemBatchPreview,
 		itemBatchManagement: input.ItemBatchManagement, itemCategoryRecommendation: input.ItemCategoryRecommendation,
 		itemBatchPreviewPersistence: input.ItemBatchPreviewPersistence, itemBatchLocalPublish: input.ItemBatchLocalPublish,
-		itemSync: input.ItemSync, itemCatalog: input.ItemCatalog, itemCatalogMutation: input.ItemCatalogMutation, itemAISettings: input.ItemAISettings,
+		itemSync: input.ItemSync, itemCatalog: input.ItemCatalog, itemCatalogMutation: input.ItemCatalogMutation, itemPlatformLifecycle: input.ItemPlatformLifecycle, itemStock: input.ItemStock, itemAISettings: input.ItemAISettings,
 		accountLogin: input.AccountLogin, qrLogin: input.QRLogin, sessionRecovery: input.SessionRecovery,
 		platformCredentials: input.PlatformCredentials, authentication: input.Authentication, loginAudit: input.LoginAudit,
 		passwordLogin: input.PasswordLogin, accountDelete: input.AccountDelete, accountProfile: input.AccountProfile,
-		accountLongLogin: input.AccountLongLogin, accountSettings: input.AccountSettings, accountRuntime: input.AccountRuntime,
+		accountLongLogin: input.AccountLongLogin, credentialVerification: input.CredentialVerification, accountSettings: input.AccountSettings, accountProxies: input.AccountProxies, accountRuntime: input.AccountRuntime,
 		accountSummaries: input.AccountSummaries, accountTasks: input.AccountTasks, chat: input.Chat,
 		uncertainNotifications: input.UncertainNotifications, notificationChannels: input.NotificationChannels,
 		analytics: input.Analytics, automationIssues: input.AutomationIssues, automationAudit: input.AutomationAudit, automationRules: input.AutomationRules,
-		cards: input.Cards, deliveryTemplates: input.DeliveryTemplates, apiRequestTester: input.APIRequestTester, publishAutomationRules: input.PublishAutomationRules, defaultReplies: input.DefaultReplies, itemGreetings: input.ItemGreetings, buyerBlocks: input.BuyerBlocks, library: input.Library,
-		keywords: input.Keywords, settings: input.Settings, admin: input.Admin, runtimeLogs: input.RuntimeLogs,
+		cards: input.Cards, deliveryTemplates: input.DeliveryTemplates, apiRequestTester: input.APIRequestTester, publishAutomationRules: input.PublishAutomationRules, defaultReplies: input.DefaultReplies, itemGreetings: input.ItemGreetings, agentReplies: input.AgentReplies, itemGroups: input.ItemGroups, buyerBlocks: input.BuyerBlocks, library: input.Library,
+		keywords: input.Keywords, settings: input.Settings, networkAccess: input.NetworkAccess, admin: input.Admin, runtimeLogs: input.RuntimeLogs, apiAccessTokens: input.APIAccessTokens,
 	}
 }
 
@@ -611,16 +637,16 @@ func (ports *ApplicationPorts) validate() error {
 		{"orders", ports.orders}, {"order_refresh_jobs", ports.orderRefreshJobs}, {"item_single_publish", ports.itemSinglePublish},
 		{"item_batch_preview", ports.itemBatchPreview}, {"item_batch_management", ports.itemBatchManagement}, {"item_category_recommendation", ports.itemCategoryRecommendation},
 		{"item_batch_preview_persistence", ports.itemBatchPreviewPersistence}, {"item_batch_local_publish", ports.itemBatchLocalPublish}, {"item_sync", ports.itemSync},
-		{"item_catalog", ports.itemCatalog}, {"item_catalog_mutation", ports.itemCatalogMutation}, {"item_ai_settings", ports.itemAISettings}, {"account_login", ports.accountLogin},
+		{"item_catalog", ports.itemCatalog}, {"item_catalog_mutation", ports.itemCatalogMutation}, {"item_platform_lifecycle", ports.itemPlatformLifecycle}, {"item_stock", ports.itemStock}, {"item_ai_settings", ports.itemAISettings}, {"account_login", ports.accountLogin},
 		{"qr_login", ports.qrLogin}, {"session_recovery", ports.sessionRecovery}, {"platform_credentials", ports.platformCredentials},
 		{"authentication", ports.authentication}, {"login_audit", ports.loginAudit}, {"password_login", ports.passwordLogin},
-		{"account_delete", ports.accountDelete}, {"account_profile", ports.accountProfile}, {"account_long_login", ports.accountLongLogin},
+		{"account_delete", ports.accountDelete}, {"account_profile", ports.accountProfile}, {"account_long_login", ports.accountLongLogin}, {"credential_verification", ports.credentialVerification},
 		{"account_settings", ports.accountSettings}, {"account_runtime", ports.accountRuntime}, {"account_summaries", ports.accountSummaries},
 		{"account_tasks", ports.accountTasks}, {"chat", ports.chat}, {"uncertain_notifications", ports.uncertainNotifications},
 		{"notification_channels", ports.notificationChannels}, {"analytics", ports.analytics}, {"automation_issues", ports.automationIssues}, {"automation_audit", ports.automationAudit},
 		{"automation_rules", ports.automationRules}, {"cards", ports.cards}, {"publish_automation_rules", ports.publishAutomationRules},
-		{"default_replies", ports.defaultReplies}, {"item_greetings", ports.itemGreetings}, {"buyer_blocks", ports.buyerBlocks}, {"library", ports.library}, {"keywords", ports.keywords}, {"settings", ports.settings}, {"admin", ports.admin},
-		{"runtime_logs", ports.runtimeLogs},
+		{"default_replies", ports.defaultReplies}, {"item_greetings", ports.itemGreetings}, {"agent_replies", ports.agentReplies}, {"buyer_blocks", ports.buyerBlocks}, {"library", ports.library}, {"keywords", ports.keywords}, {"settings", ports.settings}, {"network_access", ports.networkAccess}, {"admin", ports.admin},
+		{"runtime_logs", ports.runtimeLogs}, {"api_access_tokens", ports.apiAccessTokens},
 	}
 	// requiredPort 是当前必须在 Server 构造前绑定的应用 Port 名称。
 	for _, requiredPort := range required {
@@ -633,21 +659,6 @@ func (ports *ApplicationPorts) validate() error {
 
 // emptyApplicationPorts 为零值 Server 的防御性读取提供不可变空快照。
 var emptyApplicationPorts = &ApplicationPorts{}
-
-// accountLoginApplication 返回 Cookie 与二维码登录用例 Port。
-func (server *Server) accountLoginApplication() AccountLoginPort {
-	return server.applicationServiceSet().accountLogin
-}
-
-// qrLoginApplication 返回二维码平台流程用例 Port。
-func (server *Server) qrLoginApplication() QRLoginPort {
-	return server.applicationServiceSet().qrLogin
-}
-
-// accountRuntimeApplication 返回账号运行时状态用例。
-func (server *Server) accountRuntimeApplication() AccountRuntimePort {
-	return server.applicationServiceSet().accountRuntime
-}
 
 // orderRefreshJobsApplication 返回订单刷新任务用例。
 func (server *Server) orderRefreshJobsApplication() OrderRefreshJobsPort {
@@ -739,6 +750,11 @@ func (server *Server) accountProfileApplication() AccountProfilePort {
 	return server.applicationServiceSet().accountProfile
 }
 
+// credentialVerificationApplication 返回续期安全验证用例。
+func (server *Server) credentialVerificationApplication() CredentialVerificationPort {
+	return server.applicationServiceSet().credentialVerification
+}
+
 // accountLongLoginApplication 返回账号长登录用例。
 func (server *Server) accountLongLoginApplication() AccountLongLoginPort {
 	return server.applicationServiceSet().accountLongLogin
@@ -757,21 +773,6 @@ func (server *Server) platformCredentialApplication() PlatformCredentialPort {
 // authenticationApplication 返回用户登录认证用例。
 func (server *Server) authenticationApplication() AuthenticationPort {
 	return server.applicationServiceSet().authentication
-}
-
-// accountSummaryApplication 返回账号摘要用例。
-func (server *Server) accountSummaryApplication() AccountSummaryPort {
-	return server.applicationServiceSet().accountSummaries
-}
-
-// accountDeleteApplication 返回账号删除用例。
-func (server *Server) accountDeleteApplication() AccountDeletePort {
-	return server.applicationServiceSet().accountDelete
-}
-
-// loginAuditApplication 返回登录审计用例。
-func (server *Server) loginAuditApplication() LoginAuditPort {
-	return server.applicationServiceSet().loginAudit
 }
 
 // settingsApplication 返回系统设置用例。

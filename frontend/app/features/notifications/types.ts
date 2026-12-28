@@ -1,5 +1,5 @@
 import type { Dispatch,ElementType,SetStateAction } from 'react';
-import type { NotificationChannel,NotificationChannelType,NotificationEventType,SystemSettings } from './api';
+import type { NotificationAccountOption,NotificationChannel,NotificationChannelType,NotificationEventType,SystemSettings } from './api';
 
 // NotificationField 描述通知渠道表单中的一个配置字段。
 export interface NotificationField {
@@ -37,6 +37,8 @@ export interface NotificationChannelMeta {
   fields: NotificationField[];
   // guide 是渠道凭据获取指南。
   guide: NotificationGuide;
+  // manualCreatable 表示渠道能否在新建渠道弹窗中手动选择；扫码自动创建的渠道保持省略或 false。
+  manualCreatable?: boolean;
 }
 
 // NotificationEventMeta 描述可供渠道订阅的一类系统事件。
@@ -59,10 +61,14 @@ export interface NotificationForm {
   enabled: boolean;
   // preserveSMTP 表示编辑邮件时保留服务端现有 SMTP，仅单独更新收件地址。
   preserveSMTP?: boolean;
+  // preserveConfig 表示编辑已有的非邮件渠道时沿用服务端保存的整套配置（脱敏摘要不含凭据），提交时省略 config。
+  preserveConfig?: boolean;
   // config 保存渠道类型对应的配置值。
   config: Record<string, unknown>;
   // event_types 保存用户选择的通知事件，空数组表示全部事件。
   event_types: NotificationEventType[];
+  // account_ids 保存渠道绑定的账号标识；只有账号选项加载成功（accountsStatus 为 ready）时才会随保存提交。
+  account_ids: string[];
 }
 
 // NotificationPayload 描述保存通知渠道时发送给 API 的请求体。
@@ -71,7 +77,7 @@ export interface NotificationPayload {
   name: string;
   // type 是保存后的渠道类型。
   type: string;
-  // config 是显式替换的渠道配置；保留 SMTP 时省略。
+  // config 是显式替换的渠道配置；保留服务端 SMTP 或沿用服务端渠道配置时省略。
   config?: Record<string, unknown>;
   // email_recipient 只修改收件地址，不读取或替换已有发信凭据。
   email_recipient?: string;
@@ -115,6 +121,16 @@ export interface NotificationState {
   showChannelSmtpPassword: boolean;
   // form 是当前渠道编辑表单值。
   form: NotificationForm;
+  // accountOptions 是可供渠道绑定的账号选项。
+  accountOptions: NotificationAccountOption[];
+  // accountsStatus 是账号选项与当前绑定的加载状态；非 ready 时保存不会改动绑定。
+  accountsStatus: 'loading' | 'ready' | 'error';
+  // reloadAccounts 重试加载账号选项与当前渠道的绑定。
+  reloadAccounts: () => Promise<void>;
+  // formError 是渠道表单未通过校验的原因，修改表单后清空。
+  formError: string;
+  // smtpError 是系统 SMTP 未通过校验的原因，修改配置后清空。
+  smtpError: string;
   // setForm 更新渠道编辑表单。
   setForm: Dispatch<SetStateAction<NotificationForm>>;
   // setSmtp 更新系统 SMTP 配置表单。

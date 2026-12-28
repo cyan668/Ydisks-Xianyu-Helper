@@ -28,5 +28,5 @@ export const isCurrentRequest = (requestGeneration: number, currentGeneration: n
   requestGeneration === currentGeneration && requestKey === currentKey;
 
 // selectRulesTab 处理页签切换，保证未知值不会污染当前页签状态。
-export const selectRulesTab = (tab: string): 'automation' | 'reply' | 'default' | 'greeting' | 'blocks' | 'logs' =>
-  tab === 'reply' || tab === 'default' || tab === 'greeting' || tab === 'blocks' || tab === 'logs' ? tab : 'automation';
+export const selectRulesTab = (tab: string): 'automation' | 'reply' | 'default' | 'greeting' | 'agent' | 'fallback' | 'filters' | 'blocks' | 'protection' | 'logs' =>
+  tab === 'reply' || tab === 'default' || tab === 'greeting' || tab === 'agent' || tab === 'fallback' || tab === 'filters' || tab === 'blocks' || tab === 'protection' || tab === 'logs' ? tab : 'automation';

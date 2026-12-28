@@ -202,6 +202,8 @@ type fakeTemplateRepository struct {
 	nextID int64
 	// err 非空时写方法返回该错误。
 	err error
+	// listErr 非空时 List 返回该错误。
+	listErr error
 }
 
 // newFakeTemplateRepository 创建空仓储。
@@ -211,6 +213,9 @@ func newFakeTemplateRepository() *fakeTemplateRepository {
 
 // List 返回用户模板。
 func (f *fakeTemplateRepository) List(_ context.Context, userID int64) ([]Template, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
 	// out 保存当前用户的模板。
 	var out []Template
 	// template 是遍历 f.templates 时的当前元素。
@@ -275,4 +280,23 @@ type fakeAutomationValidator struct {
 func (f *fakeAutomationValidator) ValidateAutomationConfig(_ context.Context, _ int64, _ itemapp.BatchPreviewAutomation, specs *itemapp.BatchSpecs) []string {
 	f.gotSpecs = specs
 	return f.problems
+}
+
+// fakeItemGroupChecker 按预置的分组集合判断分组是否存在，并可模拟校验故障。
+type fakeItemGroupChecker struct {
+	// existing 保存存在的分组标识集合。
+	existing map[string]bool
+	// err 非空时校验返回该错误。
+	err error
+	// userID 记录最近一次校验使用的用户标识。
+	userID int64
+}
+
+// ItemGroupExists 返回预置存在性结果。
+func (f *fakeItemGroupChecker) ItemGroupExists(_ context.Context, userID int64, groupID string) (bool, error) {
+	f.userID = userID
+	if f.err != nil {
+		return false, f.err
+	}
+	return f.existing[groupID], nil
 }

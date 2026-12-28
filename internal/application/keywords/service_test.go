@@ -42,6 +42,15 @@ type keywordRepositoryFake struct {
 	itemRows []ItemReply
 	// itemErr 是商品回复操作返回的错误。
 	itemErr error
+	// fallbackPending 保存仓储返回的未知兜底投递摘要。
+	fallbackPending []ItemFallbackPending
+	// fallbackPendingErr 保存待核对摘要查询错误。
+	fallbackPendingErr error
+	// resolvedFallback 存储用户确认过的兜底账本主键与送达结论。
+	resolvedFallback []struct {
+		ID            int64
+		ConfirmedSent bool
+	}
 }
 
 // List 实现测试仓储的关键词列表端口。
@@ -107,6 +116,48 @@ func (f *keywordRepositoryFake) SetItemReply(context.Context, int64, string, str
 func (f *keywordRepositoryFake) DeleteItemReply(context.Context, int64, string, string) error {
 	return f.itemErr
 }
+
+// ListItemFallbacks 返回商品兜底规则测试桩列表。
+func (f *keywordRepositoryFake) ListItemFallbacks(context.Context, int64, string) ([]ItemFallback, error) {
+	return nil, nil
+}
+
+// SaveItemFallback 接收商品兜底配置测试桩写入。
+func (f *keywordRepositoryFake) SaveItemFallback(context.Context, int64, ItemFallback) error {
+	return nil
+}
+
+// DeleteItemFallback 返回商品兜底删除测试桩结果。
+func (f *keywordRepositoryFake) DeleteItemFallback(context.Context, int64, string, string) error {
+	return nil
+}
+
+// ListItemFallbackPending 返回测试指定的未知发送摘要和查询错误。
+func (f *keywordRepositoryFake) ListItemFallbackPending(context.Context, int64, string) ([]ItemFallbackPending, error) {
+	return f.fallbackPending, f.fallbackPendingErr
+}
+
+// ResolveItemFallbackPending 记录人工核对的账本编号和送达结论。
+func (f *keywordRepositoryFake) ResolveItemFallbackPending(_ context.Context, _ int64, id int64, confirmedSent bool) error {
+	f.resolvedFallback = append(f.resolvedFallback, struct {
+		ID            int64
+		ConfirmedSent bool
+	}{ID: id, ConfirmedSent: confirmedSent})
+	return nil
+}
+
+// ListMessageFilters 返回当前用户过滤规则测试桩列表。
+func (f *keywordRepositoryFake) ListMessageFilters(context.Context, int64, string) ([]MessageFilter, error) {
+	return nil, nil
+}
+
+// SaveMessageFilter 返回当前用户过滤规则测试桩写入结果。
+func (f *keywordRepositoryFake) SaveMessageFilter(_ context.Context, _ int64, rule MessageFilter) (MessageFilter, error) {
+	return rule, nil
+}
+
+// DeleteMessageFilter 返回当前用户过滤规则测试桩删除结果。
+func (f *keywordRepositoryFake) DeleteMessageFilter(context.Context, int64, int64) error { return nil }
 
 // TestServiceNormalizesAndCreatesKeyword 验证成功创建会规范化输入并传给仓储。
 func TestServiceNormalizesAndCreatesKeyword(t *testing.T) {
@@ -719,5 +770,40 @@ func TestNormalizeMatchTypeAcceptsPaddedRegexp(t *testing.T) {
 	matchType, err := normalizeMatchType("regexp", []string{"  foo|bar  "})
 	if err != nil || matchType != KeywordMatchTypeRegexp {
 		t.Fatalf("matchType=%q err=%v", matchType, err)
+	}
+}
+
+// TestServiceImageReplyAcceptsLibraryImageAndRejectsAmbiguousSource 验证图片回复可用图片库图片，且与 URL 互斥。
+func TestServiceImageReplyAcceptsLibraryImageAndRejectsAmbiguousSource(t *testing.T) {
+	// repository、service 是本用例的可控仓储和被测服务。
+	repository := &keywordRepositoryFake{}
+	// service 是被测的应用服务，绑定本用例的仓储替身。
+	service := NewService(repository)
+	// err 保存使用图片库图片创建的结果。
+	if _, err := service.Add(context.Background(), 7, "account-1", Draft{Keyword: "图", Type: "image", LibraryImageID: 5}); err != nil {
+		t.Fatalf("图片库图片应可创建: %v", err)
+	}
+	if repository.addedDraft.LibraryImageID != 5 || repository.addedDraft.ImageURL != "" {
+		t.Fatalf("图片库图片未传给仓储: %+v", repository.addedDraft)
+	}
+	// 文字回复必须清除图片来源，避免保留悬空引用。
+	if _, err := service.Add(context.Background(), 7, "account-1", Draft{Keyword: "文", Reply: "x", Type: "text", LibraryImageID: 5}); err != nil {
+		t.Fatalf("文字回复应可创建: %v", err)
+	}
+	if repository.addedDraft.LibraryImageID != 0 {
+		t.Fatalf("文字回复不应保留图片库引用: %+v", repository.addedDraft)
+	}
+	// draft 是待校验的一份草稿输入；name 是当前场景的名称，用于失败信息定位。
+	for name, draft := range map[string]Draft{
+		"both":     {Keyword: "图", Type: "image", ImageURL: "https://a.example/x.png", LibraryImageID: 5},
+		"neither":  {Keyword: "图", Type: "image"},
+		"negative": {Keyword: "图", Type: "image", LibraryImageID: -1},
+	} {
+		// validationErr 保存非法图片来源的校验结果。
+		var validationErr *ValidationError
+		// err 保存被测调用的失败原因，断言时按预期分支检查。
+		if _, err := service.Add(context.Background(), 7, "account-1", draft); !errors.As(err, &validationErr) {
+			t.Fatalf("%s 应为校验错误: %v", name, err)
+		}
 	}
 }

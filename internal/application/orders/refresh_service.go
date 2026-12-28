@@ -41,6 +41,8 @@ type RefreshSoldOrder struct {
 	BuyerID string
 	// CreatedAt 是平台记录的买家下单时间。
 	CreatedAt string
+	// CompletedAt 是平台记录的订单确认收货时间（RFC3339 UTC）。
+	CompletedAt string
 	// OrderStatus 是归一化后的订单状态。
 	OrderStatus string
 	// Quantity 是购买数量。
@@ -75,6 +77,8 @@ type RefreshSoldFetchResult struct {
 	Orders []RefreshSoldOrder
 	// CookieUpdate 是请求期间观察到的 Cookie 会话变化。
 	CookieUpdate RefreshCookieUpdate
+	// SkipMissingCleanup 表示本次同步来自非全量历史回退列表（如个人号 standard 接口），必须跳过缺失订单软删除。
+	SkipMissingCleanup bool
 }
 
 // RefreshCookieUpdate 描述平台请求观察到的 Cookie Jar 更新。
@@ -178,6 +182,11 @@ type RefreshRepository interface {
 	FindOrderOwnership(ctx context.Context, userID int64, orderID string) (RefreshOwnership, error)
 	// RecoverSoldOwnership 以已验证旧归属和版本为条件，原子修正账号、合并 options 并记录恢复审计。
 	RecoverSoldOwnership(ctx context.Context, userID int64, cookieID string, expected RefreshOwnership, options UpsertOptions) error
+	// FindOwnershipApproval 读取 userID 名下 orderID 的人工改挂确认；不存在时 found 为假。
+	FindOwnershipApproval(ctx context.Context, userID int64, orderID string) (approval OwnershipApproval, found bool, err error)
+	// RecoverApprovedOwnership 按人工确认把 expected 订单改挂到 cookieID 并合并 options；保留旧账号发货痕迹，
+	// 确认失效返回 ErrOwnershipApprovalStale，仍不可迁移返回 ErrSoldRecoveryUnsafe。
+	RecoverApprovedOwnership(ctx context.Context, userID int64, cookieID string, expected RefreshOwnership, options UpsertOptions) error
 	// ExistsOwned 判断账号是否归属于用户。
 	ExistsOwned(ctx context.Context, userID int64, cookieID string) (bool, error)
 	// ListOwnedIDs 返回用户拥有的账号标识。
@@ -200,8 +209,8 @@ type RefreshRepository interface {
 	UpsertOrder(ctx context.Context, orderID string, options UpsertOptions) error
 	// BatchUpsertOrders 在单个事务中批量执行归属校验与版本 CAS；任一订单失败时整批回滚。
 	BatchUpsertOrders(ctx context.Context, rows []RefreshOrderWrite) error
-	// SoftDeleteMissingOrders 标记远端订单列表中缺失的本地订单。
-	SoftDeleteMissingOrders(ctx context.Context, cookieID string, activeIDs map[string]struct{}) (int, error)
+	// SoftDeleteMissingOrders 标记远端订单列表中缺失的本地订单，只处理下单时间不早于 createdSince 的订单。
+	SoftDeleteMissingOrders(ctx context.Context, cookieID string, activeIDs map[string]struct{}, createdSince time.Time) (int, error)
 	// ListOrdersByCookieCursor 保留显式详情补全的兼容读取能力；批量订单列表同步不会调用它。
 	ListOrdersByCookieCursor(ctx context.Context, cookieID string, limit int, afterCreatedAt, afterOrderID string) ([]OrderRow, error)
 }
@@ -521,11 +530,11 @@ func (s *RefreshService) discoverAccount(ctx context.Context, userID int64, cook
 		}
 		return state.discovered, state.updated, result, discoveryErr
 	}
-	// writeErr 保存已隔离归属冲突；存在冲突时不得清理缺失订单。
+	// writeErr 保存已隔离归属冲突；存在冲突或本次同步走非全量回退路径时不得清理缺失订单。
 	writeErr := state.blockedErr
-	if writeErr == nil {
+	if writeErr == nil && !fetchResult.SkipMissingCleanup {
 		// deleted、deleteErr 保存完整快照成功处理后的缺失清理结果，有冲突或写入失败时不清理。
-		deleted, deleteErr := s.repository.SoftDeleteMissingOrders(ctx, cookieID, state.activeIDs)
+		deleted, deleteErr := s.repository.SoftDeleteMissingOrders(ctx, cookieID, state.activeIDs, time.Now().UTC().Add(-soldOrderCleanupMaxAge))
 		result.SoftDeleted = deleted
 		if deleteErr != nil {
 			writeErr = fmt.Errorf("标记缺失订单失败: %w", deleteErr)

@@ -52,6 +52,8 @@ type serverOptions struct {
 	adminPassword         string
 	service               bool
 	showVersion           bool
+	// lanAccessSetting 表示监听范围可由数据库中的“允许局域网访问”开关决定，仅桌面安装包传入。
+	lanAccessSetting bool
 }
 
 // defaultDBPath 保存默认 SQLite 数据库的相对路径；桌面运行时会根据 dataDir 重定位。
@@ -207,6 +209,7 @@ func parseOptions() serverOptions {
 	flag.StringVar(&opts.adminEmail, "admin-email", "admin@example.com", "初始化 admin 的邮箱")
 	flag.StringVar(&opts.adminPassword, "admin-password", "", "初始化/重置 admin 密码；也可用 XIANYU_ADMIN_PASSWORD 环境变量")
 	flag.BoolVar(&opts.service, "service", false, "以 Windows Service 模式运行")
+	flag.BoolVar(&opts.lanAccessSetting, "lan-access-setting", false, "按管理页的“允许局域网访问”开关决定监听范围（桌面安装包使用；仅当 -addr 为本机回环地址时生效）")
 	flag.BoolVar(&opts.showVersion, "version", false, "显示版本和构建信息后退出")
 	flag.Parse()
 	return opts
@@ -439,9 +442,12 @@ func openServerInfrastructure(ctx context.Context, startup serverStartupConfig, 
 
 // buildServerRuntime 构造浏览器、账号、自动化、通知、应用服务和 HTTP 服务依赖，并登记全部生命周期组件但不启动它们。
 func buildServerRuntime(opts serverOptions, infrastructure serverInfrastructure) (serverRuntime, error) {
+	// publicBaseURL 是通知中“查看链接”使用的管理后台对外根地址；未配置时通知省略链接字段。
+	publicBaseURL := strings.TrimSpace(os.Getenv("XIANYU_PUBLIC_URL"))
 	// runtime、buildErr 分别是组合层返回的完整运行时快照及其装配失败原因。
 	runtime, buildErr := compositionruntime.BuildRuntime(compositionruntime.RuntimeOptions{
 		NoBrowser: opts.noBrowser, SecureCookie: opts.secure, WebDir: opts.webDir, Addr: opts.addr,
+		PublicBaseURL: publicBaseURL, LANAccessSetting: opts.lanAccessSetting,
 	}, compositionruntime.RuntimeInfrastructure{Store: infrastructure.store, Logger: infrastructure.logger})
 	if buildErr != nil {
 		return serverRuntime{}, buildErr

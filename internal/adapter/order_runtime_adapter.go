@@ -82,6 +82,14 @@ func (adapter OrderRuntimeAdapter) ManualFullDelivery(ctx context.Context, order
 	return adapter.runtime.ManualFullDelivery(ctx, order)
 }
 
+// ManualReviewGift 执行人工补发评价赠品。
+func (adapter OrderRuntimeAdapter) ManualReviewGift(ctx context.Context, order *orderapp.Order) (orderapp.ReviewGiftOutcome, error) {
+	if adapter.runtime == nil {
+		return orderapp.ReviewGiftOutcome{}, errors.New("订单运行时未初始化")
+	}
+	return adapter.runtime.ManualReviewGift(ctx, order)
+}
+
 // MTopAvailable 判断平台客户端是否已注入。
 func (adapter OrderRuntimeAdapter) MTopAvailable() bool {
 	return adapter.runtime != nil && adapter.runtime.MTopAvailable()
@@ -93,6 +101,14 @@ func (adapter OrderRuntimeAdapter) ConfirmShipment(ctx context.Context, cookieID
 		return orderapp.ConsignResult{Err: errors.New("订单运行时未初始化")}
 	}
 	return adapter.runtime.ConfirmShipment(ctx, cookieID, orderID, userID)
+}
+
+// AdjustPrice 执行平台订单改价并返回应用层结果。
+func (adapter OrderRuntimeAdapter) AdjustPrice(ctx context.Context, cookieID, orderID string, userID int64, priceCents int64) orderapp.AdjustPriceCallResult {
+	if adapter.runtime == nil {
+		return orderapp.AdjustPriceCallResult{Err: errors.New("订单运行时未初始化")}
+	}
+	return adapter.runtime.AdjustPrice(ctx, cookieID, orderID, userID, priceCents)
 }
 
 // UpdateRunningCookie 同步运行时账号 Cookie。

@@ -81,7 +81,7 @@ func (p chatSubscriptionProvider) Subscribe(ctx context.Context, userID int64) (
 // chatApplicationEvent 将领域事件中的数据库模型转换为敏感数据隔离后的应用模型。
 func chatApplicationEvent(event domainchat.Event) chatapp.Event {
 	// converted 保存实时事件的非敏感应用层表示。
-	converted := chatapp.Event{Type: event.Type}
+	converted := chatapp.Event{Type: event.Type, SkipNotification: event.SkipNotification}
 	if event.Message != nil {
 		// message 保存转换后的非敏感消息指针。
 		message := chatApplicationMessage(event.Message)

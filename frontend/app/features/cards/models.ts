@@ -20,6 +20,8 @@ export interface Card {
   // 图片类型
   /** 图片卡券地址。 */
   image_url?: string;
+  /** 图片卡券使用的图片库图片主键；0 或缺省表示未使用，与 image_url 互斥。 */
+  library_image_id?: number;
   // 通用配置
   /** 卡券发送延迟秒数。 */
   delay_seconds?: number;
@@ -32,6 +34,8 @@ export interface Card {
   spec_value?: string;
   /** 已确认售出的卡密数量，来自服务端售出台账。 */
   sold_count?: number;
+  /** 单位成本（元，两位小数文本）；只有 data 与 API 卡密的售出会按发货时成本计入销售统计。 */
+  unit_cost?: string;
 }
 
 /** API 卡券查询返回的脱敏摘要；请求头和参数永远不在此模型中。 */

@@ -68,13 +68,15 @@ const cardPayload = (data: CardMutation) => ({
   text_content: data.text_content,
   data_content: data.data_content,
   expected_data_content: data.expected_data_content,
-  image_url: data.image_url,
+  image_url: data.library_image_id ? '' : data.image_url,
+  library_image_id: data.library_image_id,
   description: data.description,
   enabled: data.enabled,
   delay_seconds: data.delay_seconds,
   is_multi_spec: data.is_multi_spec,
   spec_name: data.spec_name,
   spec_value: data.spec_value,
+  unit_cost: data.unit_cost,
 });
 
 // getCards 读取卡密列表。

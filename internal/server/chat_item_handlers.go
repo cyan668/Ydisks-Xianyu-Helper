@@ -142,6 +142,7 @@ func (s *Server) sendChatItemCard(w http.ResponseWriter, r *http.Request) {
 
 // writeChatItemError 将商品查询与发送应用错误映射为稳定的 HTTP 错误契约。
 func (s *Server) writeChatItemError(w http.ResponseWriter, r *http.Request, accountID, operation string, err error, outgoing *chatapp.Message) {
+	logChatFailure(r.Context(), "item_card_"+operation, accountID, "", err)
 	switch {
 	case errors.Is(err, chatapp.ErrChatItemInvalid), errors.Is(err, chatapp.ErrSendInvalidInput):
 		writeErrCode(w, http.StatusBadRequest, "chat_item_invalid", "商品卡片参数无效", "")
@@ -169,6 +170,10 @@ func (s *Server) writeChatItemError(w http.ResponseWriter, r *http.Request, acco
 		// recovered 表示现有凭证恢复协调器已接管平台会话错误。
 		recovered := s.recoverExpiredSession(r.Context(), strings.TrimSpace(accountID), err)
 		_ = recovered
+		// 风控与登录失效必须带停止类错误码，令牌调用方据此终止本批次。
+		if writePlatformBlock(w, http.StatusBadGateway, "", err) {
+			return
+		}
 		writeErrCode(w, http.StatusBadGateway, "chat_item_list_failed", "获取闲鱼商品失败，请稍后重试", "")
 	}
 }

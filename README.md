@@ -7,12 +7,15 @@ An Xianyu multi-account management, messaging, and automated-delivery system bui
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-4169E1?logo=postgresql&logoColor=white)
 [![Release](https://github.com/Christ9038/Ydisks-Xianyu-Helper/actions/workflows/release.yml/badge.svg)](https://github.com/Christ9038/Ydisks-Xianyu-Helper/actions/workflows/release.yml)
 
+<a href="https://trendshift.io/repositories/124130?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-124130" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/124130" alt="Christ9038%2FYdisks-Xianyu-Helper | Trendshift" width="250" height="55"/></a>
+
 English documentation · [中文 README](README.zh-CN.md) · [English Wiki](docs/wiki/Home.md) ·
 [中文 Wiki](docs/wiki/Home.zh-CN.md) · [Contributing](CONTRIBUTING.md) ·
 [Security policy](SECURITY.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [License](#license)
 
 The [English Wiki](docs/wiki/Home.md) is the default operational guide. The [Chinese Wiki](docs/wiki/Home.zh-CN.md)
-is available for the primary Chinese-speaking Xianyu community.
+is available for the primary Chinese-speaking Xianyu community. New users: follow the step-by-step
+[Quick Start Guide](docs/wiki/Quick-Start-Guide.md).
 
 > [!IMPORTANT]
 > This project is for personal technical learning and research only. It has no official authorization from Xianyu
@@ -67,18 +70,29 @@ links and view data.
 
 | Module | Capabilities |
 | --- | --- |
-| Account management | Multi-account start/stop, QR login, profile refresh, online status, login audit, and notes. |
+| Account management | Multi-account start/stop, QR login, profile refresh, online status, login audit, and notes. Per-account IP proxies (HTTP/SOCKS5) with one tab per proxy, account transfer, connectivity test, and fail-closed behavior (never falls back to the local IP). |
 | Credential renewal | Scheduled Cookie/token renewal, WebSocket credential updates, recovery, cooldowns, and failure disabling. |
-| Instant messaging | Account-isolated chat, history, Xianyu emoji, text/images, official system-message recognition, keyword replies (multiple expressions, contains or regular-expression matching, multi-product scope), default replies, and one-reply limits. |
+| Instant messaging | Account-isolated chat, history, Xianyu emoji, text/images, official system-message recognition, keyword replies (multiple expressions, contains or regular-expression matching, multi-product scope), default replies, and one-reply limits. Per-item first replies send one preset message (text and optional image) the first time a buyer asks about selected items. |
 | Automation center | Unpaid-order price changes, paid delivery, staged bargain free shipping, review gifts, review reminders, failure recovery, manual-intervention notifications, and idempotency checkpoints. |
-| Account tasks | Event-driven automatic reviews based on locally recorded buyer-confirmed-receipt events, daily product refresh, manual execution, execution records, and idempotency protection. |
+| Account tasks | Event-driven automatic reviews and once-per-order red-flower requests based on locally recorded buyer-confirmed-receipt events, daily product refresh, manual execution, execution records, and idempotency protection. |
 | Card inventory | Text, batch cards, images, and API delivery, with batch import, quantity, and delay settings. |
-| Product management | Synchronization, manual association, list-card `isSKU`-based single- or multi-variant detection (missing or `false` means single-variant), publishing, image ordering, category lookup, and bulk listing. |
+| Product management | Optional per-account auto relist after sale (web-editable categories only; not for shop accounts), per-item stock adjustment (single- and multi-variant, optimistic concurrency), synchronization, manual association, list-card `isSKU`-based single- or multi-variant detection (missing or `false` means single-variant), publishing, image ordering, category lookup, and bulk listing. |
 | Delivery templates | Ordered multi-message delivery and order, buyer, card, and custom variables. |
-| Orders | Synchronization, editing, platform delivery, card resending, and exception handling. |
-| AI replies | OpenAI-compatible APIs, model discovery, end-to-end connection testing, Bargaining Only or Full Service modes, per-product enable/disable and product-specific reference material, custom prompts, bargaining rounds, and discount limits. |
-| Notifications | Bark, DingTalk, Feishu, WeCom, Telegram, email, and custom Webhooks. |
+| Resource library | Reusable image library and product templates published to several accounts at once; templates can be imported from Excel (up to 300 rows per import) and bulk-listing sheets can reference shared delivery templates with per-row variables. |
+| Orders | Synchronization, editing, unpaid-order price changes, platform delivery, card resending, and exception handling. |
+| AI replies | OpenAI-compatible or Anthropic APIs, optional buyer-image recognition (Full Service mode), model discovery, end-to-end connection testing, Bargaining Only or Full Service modes, per-product enable/disable and product-specific reference material, custom prompts, bargaining rounds, and discount limits. Optionally gives the AI the buyer's local order stage. |
+| Agent replies | Forwards buyer messages that match no keyword to your own external HTTP agent (protocol v1, optional Bearer token, polling for long-running replies) and sends its text or image replies; it can also receive the buyer's order stage. Falls back to AI and default replies when the agent does not handle the message. The protocol is selectable: besides v1 it connects Dify (cloud or self-hosted) and FastGPT workflow agents with a user-defined address (the platform keeps conversation memory), or calls an OpenAI-compatible or Anthropic model API directly (single request, buyer images attached). Consecutive messages in the same conversation are grouped after a configurable wait. |
+| Product groups | Group products and give each group its own Agent reply configuration, with bulk assignment and automatic grouping of template-published items; ungrouped products and unconfigured groups use the account-level Agent. |
+| Manual takeover | Your manual reply pauses Agent and AI, or all automatic replies, in that conversation. The pause survives a restart. Resuming lets new buyer messages through. Keyword rules and the built-in AI can request a human and start the same pause. |
+| Custom reply rules | A product can send its own fallback before the account default. An exact-text cooldown limits repeated answers in a conversation. Separate filters control which buyer messages receive replies and which trigger browser alerts. [Rule setup](docs/wiki/Automated-Delivery-and-Replies.md) |
+| Light and dark themes | Follow-system, light and dark themes switchable from the sidebar or mobile “More” drawer and remembered per browser; the brand blue stays the same and dark backgrounds are neutral gray. |
+| Dashboard and sales | Active accounts, orders, revenue, and card inventory, plus sales statistics by period. |
+| Runtime logs | Administrator-only in-memory log viewer with level, source, and keyword filters; entries carry caller, route, run, and request IDs and are redacted. |
+| Request pacing | Per-account MTOP pacing, bounded batches that stop on risk control, and an account-level block of automatic reviews, red-flower requests and polishing after a risk hit. |
+| Notifications | Bark, DingTalk, Feishu, WeCom, Telegram, email, custom Webhooks, and the Agent event channel. |
+| AI Agent operation | `ydxianyu-cli` (`npm install -g @ydisks/ydxianyu-cli`, published with formal releases) and an operator Skill for shell-capable agents, signed agent event push, and per-token hourly write budgets with audit. See [AI Agent access](docs/wiki/AI-Agent-CLI.md). |
 | Storage and security | SQLite/MySQL/PostgreSQL, embedded Goose migrations, AES-256-GCM sensitive-field encryption, log redaction, and outbound-address validation. |
+| LAN access | Desktop installers can choose in System Settings whether other devices on the network may open the management page (local-only by default; applies after a service restart). |
 | Container deployment | PostgreSQL 17, health checks, persistent volumes, and multi-architecture GHCR images. |
 
 ## Architecture
@@ -210,6 +224,7 @@ mkdir -p dist/macos/arm64
 go build -trimpath -ldflags='-s -w' -o dist/macos/arm64/xianyu-server ./cmd/server
 go build -trimpath -ldflags='-s -w' -o dist/macos/arm64/browser-install ./cmd/browser-install
 go build -trimpath -ldflags='-s -w' -o dist/macos/arm64/xianyu-tray ./cmd/tray
+go build -trimpath -ldflags='-s -w' -o dist/macos/arm64/ydxianyu-cli ./cmd/ydxianyu-cli
 packaging/macos/build-pkg.sh 0.0.0-local "$PWD/dist/macos" arm64
 ~~~
 
@@ -322,8 +337,11 @@ load balancer for HTTPS and add -secure to the application command.
 ## Development
 
 Repository areas include cmd/server, cmd/browser-install, cmd/tray, cmd/init-admin, cmd/dbverify, and cmd/dbseed;
-internal/account, application, adapter, automation, browser, composition, db, engine, notify, renewal, server, and
-xianyu; frontend; docs; packaging; and scripts.
+internal/account, agentclient (external Agent protocol), application, adapter, auth, automation, browser, chat,
+composition, db, deliverytemplate, engine, httpapi, keywordmatch, logging, netguard, notify, orderspec,
+reconciliation, renewal, server, uploadroot, webui, and xianyu (including the test-only MTOP platform simulator
+internal/xianyu/mtop/mtopsim); api (the OpenAPI contract); tools (architecture, API, comment, and documentation
+checks); frontend; docs; packaging; and scripts.
 
 Local commands:
 
@@ -347,7 +365,10 @@ make lint
 make test
 make smoke   # start the real binary and verify health, setup, login, core lists, the front page, and graceful exit
 make cover
-make check
+make api-check    # OpenAPI spec, route registration, and generated TypeScript drift
+make docs-check   # docs/wiki facts (flags, environment variables, limits, EN/ZH alignment) match the code
+make comments     # Chinese comment presence gate
+make check        # fmt + architecture + API contract + docs + vet + lint + test + comments
 npm --prefix frontend run typecheck
 npm --prefix frontend test
 npm --prefix frontend run build

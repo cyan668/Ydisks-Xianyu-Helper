@@ -10,6 +10,7 @@ import (
 
 	"xianyu-go/internal/db"
 	"xianyu-go/internal/logging"
+	"xianyu-go/internal/xianyu/mtop"
 )
 
 // automationRunCompensationTimeout 限制动作取消后的状态补偿写入时间，避免安全收口无限等待数据库。
@@ -35,6 +36,8 @@ type automationRunCoordinator struct {
 	prepareTask func(context.Context, Task) (Task, error)
 	// actionDelaySeconds 计算当前动作的有效延迟时间。
 	actionDelaySeconds func(context.Context, db.AutomationAction) (int, error)
+	// resolveReviewCopy 在求评价运行发出第一条消息前确定好评文案；为空表示不支持该动作。
+	resolveReviewCopy func(context.Context, int64, Task, db.AutomationAction) (string, error)
 	// accountAutomationAllowed 检查账号是否仍允许执行外部自动化动作。
 	accountAutomationAllowed func(context.Context, string) (bool, error)
 	// accountSenderReady 判断账号是否已具备可立即发送消息的闲鱼 WebSocket 连接。
@@ -51,8 +54,21 @@ type automationRunCoordinator struct {
 	orderDetailAvailable func() bool
 }
 
-// executeRule 创建或恢复一次自动化运行，并统一处理运行成功、失败、延期和人工核对结果；resultErr 返回动作执行或结果收口错误。
-func (r automationRunCoordinator) executeRule(ctx context.Context, task Task, rule db.AutomationRule) (resultErr error) {
+// executeRule 创建或恢复一次自动化运行，并统一处理运行成功、失败、延期和人工核对结果；返回动作执行或结果收口错误。
+func (r automationRunCoordinator) executeRule(ctx context.Context, task Task, rule db.AutomationRule) error {
+	return r.executeRuleReporting(ctx, task, rule, nil)
+}
+
+// executeRuleOutcome 与 executeRule 语义相同，并额外报告本次调用是否真正取得运行并开始执行动作。
+// executed 为 false 表示重复事件、订单不满足条件等被跳过的情形（此时返回 nil），调度器据此避免让空转占用发送额度；
+// 一旦开始执行，无论成功、延期还是失败，executed 都为 true。
+func (r automationRunCoordinator) executeRuleOutcome(ctx context.Context, task Task, rule db.AutomationRule) (executed bool, resultErr error) {
+	resultErr = r.executeRuleReporting(ctx, task, rule, &executed)
+	return executed, resultErr
+}
+
+// executeRuleReporting 是规则执行的唯一实现；started 非 nil 时，在取得运行并即将执行动作前置为 true。
+func (r automationRunCoordinator) executeRuleReporting(ctx context.Context, task Task, rule db.AutomationRule, started *bool) (resultErr error) {
 	// preparedTask 是补全订单事实和凭证上下文后的任务；run 是本次独占或恢复的运行状态。
 	preparedTask, run, skipped, prepareErr := r.prepareRuleRun(ctx, task, rule)
 	if prepareErr != nil {
@@ -64,6 +80,9 @@ func (r automationRunCoordinator) executeRule(ctx context.Context, task Task, ru
 	if run == nil {
 		return errors.New("自动化运行记录缺失，已停止执行外部动作")
 	}
+	if started != nil {
+		*started = true
+	}
 	task = preparedTask
 	// 把运行关联标识挂到 ctx：动作执行中的 MTOP 请求、发卡、通知等下游日志无需逐处传参即可按 run_id 串联。
 	ctx = logging.With(ctx,
@@ -73,9 +92,12 @@ func (r automationRunCoordinator) executeRule(ctx context.Context, task Task, ru
 		slog.String("trigger", string(task.TriggerType)),
 		slog.Int64("rule_id", rule.ID),
 	)
+	// 声明出站账号作用域：发货、改价、账号任务、图片发送等 MTOP 请求按该账号绑定的代理出站。
+	ctx = mtop.WithAccountScope(ctx, task.AccountID)
 	// runStarted 是本次运行开始执行动作的时刻，用于输出运行耗时。
 	runStarted := time.Now()
 	r.audit.record(ctx, task, auditEvent{eventType: auditEventRunStarted, status: db.AuditStatusRunning, ruleID: rule.ID, runID: run.ID, summary: fmt.Sprintf("开始执行，共 %d 个动作", len(task.ActionPlan))})
+	logReviewGift(ctx, r.logger, task, "评价赠品开始执行", "rule_id", rule.ID, "run_id", run.ID, "actions", len(task.ActionPlan), "action_cursor", run.ActionCursor)
 	// status 是运行完成时写入数据库的结果状态。
 	status := "success"
 	// errMsg 是运行完成时记录的可重试或人工核对原因。
@@ -216,6 +238,11 @@ func (r automationRunCoordinator) prepareRuleRun(ctx context.Context, task Task,
 	if len(task.ActionPlan) == 0 && task.TriggerType != TriggerOrderPaid {
 		task.ActionPlan = r.planner.plan(task, rule.Actions)
 	}
+	if r.paidEventAlreadySettled(ctx, task, rule) {
+		// 同一规则已对这条付款事件收口（成功或转人工），重复推送不再补全订单事实，也就不会再请求平台订单详情。
+		r.audit.skipped(ctx, task, "同一规则的同一事件已处理，重复事件已忽略")
+		return task, nil, true, nil
+	}
 	// preparedTask 是订单事实和凭证上下文补全后的任务；prepareErr 表示准备阶段的可见失败。
 	preparedTask, prepareErr := r.prepareTask(ctx, task)
 	if prepareErr != nil {
@@ -253,6 +280,7 @@ func (r automationRunCoordinator) prepareRuleRun(ctx context.Context, task Task,
 	// triggerKey 是用于幂等创建运行的稳定事件键，缺失时安全跳过外部动作。
 	triggerKey := buildTriggerKey(preparedTask)
 	if triggerKey == "" {
+		logReviewGiftBlocked(ctx, r.logger, preparedTask, "claim_run", "missing_trigger_key")
 		return preparedTask, nil, true, nil
 	}
 	if len(preparedTask.ActionPlan) == 0 {
@@ -266,6 +294,7 @@ func (r automationRunCoordinator) prepareRuleRun(ctx context.Context, task Task,
 			return Task{}, nil, false, getErr
 		}
 		if existingRun.Status != "running" || existingRun.RuleID != rule.ID {
+			logReviewGiftBlocked(ctx, r.logger, preparedTask, "resume_run", "run_no_longer_active")
 			return preparedTask, nil, true, nil
 		}
 		if amountBlocked && existingRun.SentCount == 0 && existingRun.ActionCursor == 0 && !existingRun.ActionStarted {
@@ -333,6 +362,14 @@ func (r automationRunCoordinator) prepareRuleRun(ctx context.Context, task Task,
 		}
 		return preparedTask, existingRun, false, nil
 	}
+	// allowedToday、claimErr 表示买家每日名额是否可用及占位错误；占位必须先于运行创建。
+	allowedToday, claimErr := r.claimBuyerDaily(ctx, preparedTask, rule, triggerKey)
+	if claimErr != nil {
+		return Task{}, nil, false, &preparationError{err: claimErr}
+	}
+	if !allowedToday {
+		return preparedTask, nil, true, nil
+	}
 	// retryTask 是去除敏感 Cookie 后写入运行快照的任务副本。
 	retryTask := preparedTask
 	retryTask.CookieStr = ""
@@ -352,6 +389,7 @@ func (r automationRunCoordinator) prepareRuleRun(ctx context.Context, task Task,
 	}
 	if !started {
 		// 同一规则的同一事件已由其他投递处理或已完成，不能把空运行记录交给执行阶段。
+		r.logReviewGiftDuplicate(ctx, preparedTask, rule.ID, triggerKey)
 		r.audit.skipped(ctx, preparedTask, "同一规则的同一事件已处理，重复事件已忽略")
 		return preparedTask, nil, true, nil
 	}
@@ -361,6 +399,26 @@ func (r automationRunCoordinator) prepareRuleRun(ctx context.Context, task Task,
 		return Task{}, nil, false, getErr
 	}
 	return preparedTask, createdRun, false, nil
+}
+
+// paidEventAlreadySettled 判断新到的付款事件是否已由同一规则处理到不可重领的终态（success 或 needs_review）。
+// 它只读本地运行记录，用于在补全订单事实（可能请求平台订单详情）之前拦截平台重复推送；
+// 携带运行 ID 的续跑任务、缺少订单号的事件、尚无运行或运行仍可能被重领（running、failed、canceled）时一律返回 false，
+// 交回原有的准备与原子创建流程判断，读取失败同样返回 false，不改变既有的幂等语义。
+func (r automationRunCoordinator) paidEventAlreadySettled(ctx context.Context, task Task, rule db.AutomationRule) bool {
+	if task.TriggerType != TriggerOrderPaid || task.OrderID == "" || taskAutomationRunID(task) != 0 {
+		return false
+	}
+	// settledRun、readErr 是同一规则同一事件的既有运行及读取错误；未找到说明这是首次事件。
+	// 幂等键在订单号已知时必然非空，且准备阶段不会改变它，因此可以在准备之前用它查询。
+	settledRun, readErr := r.store.Automation.GetRunByRuleAndTrigger(ctx, rule.ID, buildTriggerKey(task))
+	if readErr != nil || settledRun == nil {
+		return false
+	}
+	if settledRun.CookieID != task.AccountID || settledRun.OrderID != task.OrderID {
+		return false
+	}
+	return settledRun.Status == "success" || settledRun.Status == "needs_review"
 }
 
 // executeRunActions 按动作游标执行计划，并在每个外部动作前后保存检查点。
@@ -399,6 +457,10 @@ func (r automationRunCoordinator) executeRunActionLoop(ctx context.Context, task
 	// pendingUncertainty 保存「消息动作结果不确定但已放行后续幂等状态动作」的待收口信息；非空表示循环结束时必须收口为人工核对。
 	// 优先从任务快照恢复：收尾动作带延迟时上一次调用已带着标记返回，内存状态丢失，只能靠快照把收口带过延迟。
 	pendingUncertainty := restorePendingUncertaintyForRun(task, sent)
+	// 好评文案必须在本次运行发出任何消息之前确定，失败时零发送；已确定的文案写入任务快照，延迟与重试沿用。
+	if copyErr := r.ensureReviewCopy(ctx, &task, ruleID, run, actions); copyErr != nil {
+		return sent, false, copyErr
+	}
 	// cursor 表示当前动作在计划中的位置。
 	for cursor := run.ActionCursor; cursor < len(actions); cursor++ {
 		// action 是当前待执行的动作定义。
@@ -426,7 +488,7 @@ func (r automationRunCoordinator) executeRunActionLoop(ctx context.Context, task
 				if deferErr := r.deferTask(ctx, task, dueAt.Unix()); deferErr != nil {
 					return sent, false, deferErr
 				}
-				r.audit.queued(ctx, task, run.ID, ruleID, fmt.Sprintf("动作延迟 %d 秒后执行：%s", delaySeconds, summarizeAction(action, actionExecutionResult{})))
+				r.recordActionDelayed(ctx, task, run.ID, ruleID, cursor, delaySeconds, dueAt, action)
 				return sent, true, nil
 			}
 		}
@@ -558,7 +620,7 @@ func (r automationRunCoordinator) executeRunActionLoop(ctx context.Context, task
 			}
 			return sent + n, false, fmt.Errorf("%w: %v", errAutomationNeedsReview, err)
 		}
-		r.audit.record(ctx, task, auditEvent{eventType: auditEventActionSucceeded, status: db.AuditStatusSuccess, ruleID: ruleID, runID: run.ID, actionType: action.ActionType, summary: summarizeAction(action, actionResult)})
+		r.recordActionSucceeded(ctx, task, run.ID, ruleID, cursor, action, actionResult)
 		sent += n
 		if proofChanged {
 			deliveryProof = nextProof
@@ -633,9 +695,37 @@ func tagTemplateDeliverySkips(proof shipmentDeliveryProof, actionIndex int) ship
 // actionNeedsOnlineSender 判断动作是否会向买家发送消息；这类动作必须先确认账号 WebSocket 已就绪，避免 API 卡密已领取但无法投递。
 func actionNeedsOnlineSender(action db.AutomationAction) bool {
 	switch action.ActionType {
-	case ActionSendCard, ActionSendTemplate, ActionSendText:
+	case ActionSendCard, ActionSendTemplate, ActionSendText, ActionSendReviewCopy:
 		return true
 	default:
 		return false
 	}
+}
+
+// ensureReviewCopy 在尚未确定好评文案时，为计划中待执行的 send_review_copy 动作确定文案并写入任务快照。
+// 解析失败返回明确“未发送”的错误：运行进入既有的失败重试流程，重试耗尽后转人工核对并通知。
+func (r automationRunCoordinator) ensureReviewCopy(ctx context.Context, task *Task, ruleID int64, run *db.AutomationRun, actions []db.AutomationAction) error {
+	if rawReviewCopy(*task) != "" {
+		return nil
+	}
+	for /* index 表示动作在冻结计划中的位置；action 是对应动作。 */ index := run.ActionCursor; index < len(actions); index++ {
+		action := actions[index]
+		if action.ActionType != ActionSendReviewCopy || !action.Enabled {
+			continue
+		}
+		if r.resolveReviewCopy == nil {
+			return fmt.Errorf("%w: 好评文案能力未装配", ErrMessageNotSent)
+		}
+		// text 是本次运行确定的好评文案；err 是解析失败原因，按确定未发送处理。
+		text, err := r.resolveReviewCopy(ctx, ruleID, *task, action)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrMessageNotSent, err)
+		}
+		if task.Raw == nil {
+			task.Raw = map[string]any{}
+		}
+		task.Raw[reviewCopyRawKey] = text
+		return nil
+	}
+	return nil
 }

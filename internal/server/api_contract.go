@@ -38,6 +38,18 @@ type cookieSummaryResponse struct {
 	AutoConsign bool `json:"auto_consign"`
 	// AutoBargain 表示砍价“待刀成”阶段是否自动免拼。
 	AutoBargain bool `json:"auto_bargain"`
+	// AutoRelist 表示商品售出后是否自动重新上架。
+	AutoRelist bool `json:"auto_relist"`
+	// ConsignProofMode 是确认发货携带凭证的模式：delivery 卡密/模板全文，fixed 固定文字，none 不携带。
+	ConsignProofMode string `json:"consign_proof_mode"`
+	// ConsignProofText 是固定文字模式下提交给平台的用户自填文字。
+	ConsignProofText string `json:"consign_proof_text"`
+	// ManualTakeoverMinutes 是人工回复后会话暂停自动回复的分钟数；0 表示关闭。
+	ManualTakeoverMinutes int `json:"manual_takeover_minutes"`
+	// ManualTakeoverScope 是人工介入暂停范围：ai 只暂停 Agent 与 AI，all 暂停全部自动回复。
+	ManualTakeoverScope string `json:"manual_takeover_scope"`
+	// ReplyMergeSeconds 是买家分段消息的合并等待秒数（1–10）：买家最后一条消息之后安静这么久才开始生成 AI/Agent 回复。
+	ReplyMergeSeconds int `json:"reply_merge_seconds"`
 	// Remark 是账号备注。
 	Remark string `json:"remark"`
 	// PauseDuration 是自动回复暂停时长，单位为分钟。
@@ -70,6 +82,8 @@ type cookieSummaryResponse struct {
 	AutoPolishEnabled bool `json:"auto_polish_enabled"`
 	// PolishTime 是自动擦亮的本地时间。
 	PolishTime string `json:"polish_time"`
+	// AutoFlowerEnabled 表示买家确认收货后是否自动向买家索要小红花。
+	AutoFlowerEnabled bool `json:"auto_flower_enabled"`
 	// LastRateScanAt 是最近一次自动评价扫描时间。
 	LastRateScanAt int64 `json:"last_rate_scan_at"`
 	// LastPolishDate 是最近一次自动擦亮日期。
@@ -101,10 +115,10 @@ func writeErrDetails(w http.ResponseWriter, status int, code, msg, requestID str
 }
 
 // writeCredentialVerificationError 将当前密码校验失败区分为认证失败或内部故障。
-func writeCredentialVerificationError(w http.ResponseWriter, err error) {
+func writeCredentialVerificationError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, accountapp.ErrPasswordMismatch) {
 		writeErrCode(w, http.StatusUnauthorized, "authentication_failed", "当前密码错误", "")
 		return
 	}
-	writeErr(w, http.StatusInternalServerError, "验证当前密码失败")
+	writeInternalErr(w, r, http.StatusInternalServerError, "验证当前密码失败", err)
 }

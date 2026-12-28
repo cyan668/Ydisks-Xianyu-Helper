@@ -85,6 +85,15 @@ func TestServiceUpdateSettings(t *testing.T) {
 	}
 }
 
+// TestServiceDefaultsEmptyPolishTimeWhenDisabled 验证未启用擦亮时空执行时间按默认值保存。
+func TestServiceDefaultsEmptyPolishTimeWhenDisabled(t *testing.T) {
+	// stored、err 是保存后读回的设置与错误。
+	stored, err := NewService(&accountTaskRepositoryFake{}, nil).UpdateSettings(context.Background(), AccountTaskSettings{CookieID: "a"})
+	if err != nil || stored.PolishTime != "03:00" {
+		t.Fatalf("设置=%+v err=%v", stored, err)
+	}
+}
+
 // TestServiceRejectsInvalidSettings 验证非法设置不会进入仓储。
 func TestServiceRejectsInvalidSettings(t *testing.T) {
 	// cases 保存需要拒绝的输入及稳定错误片段。
@@ -97,6 +106,7 @@ func TestServiceRejectsInvalidSettings(t *testing.T) {
 		want string
 	}{
 		{name: "missing content", settings: AccountTaskSettings{CookieID: "a", AutoRateEnabled: true, PolishTime: "03:00"}, want: "评价内容不能为空"},
+		{name: "empty time with polish enabled", settings: AccountTaskSettings{CookieID: "a", AutoPolishEnabled: true}, want: "格式必须"},
 		{name: "invalid time", settings: AccountTaskSettings{CookieID: "a", PolishTime: "3:00"}, want: "格式必须"},
 	}
 	// testCase 是当前待验证的非法账号任务设置分支。
@@ -130,6 +140,26 @@ func TestServiceRunValidatesTypeAndPropagatesRunner(t *testing.T) {
 	// invalidErr 保存非法任务类型返回的应用层错误。
 	if invalidErr := serviceRunInvalid(service); !errors.Is(invalidErr, ErrInvalidTaskType) {
 		t.Fatalf("非法任务类型错误=%v", err)
+	}
+	// flowerErr 保存自动求小红花任务的执行错误；该类型必须被接受并透传给执行器。
+	if _, flowerErr := service.Run(context.Background(), "account-1", TaskAutoFlower); flowerErr != nil || runner.taskType != TaskAutoFlower {
+		t.Fatalf("求小红花任务应被接受: task=%q err=%v", runner.taskType, flowerErr)
+	}
+}
+
+// TestIsAccountTaskTypeAcceptsOnlyKnownTasks 验证只有自动评价、擦亮和求小红花是可手动执行的账号任务类型。
+func TestIsAccountTaskTypeAcceptsOnlyKnownTasks(t *testing.T) {
+	// taskType 是当前验证的合法任务类型。
+	for _, taskType := range []string{TaskAutoRate, TaskAutoPolish, TaskAutoFlower} {
+		if !IsAccountTaskType(taskType) {
+			t.Errorf("%s 应为合法任务类型", taskType)
+		}
+	}
+	// taskType 是当前验证的非法任务类型。
+	for _, taskType := range []string{"", "auto_review", "AUTO_RATE"} {
+		if IsAccountTaskType(taskType) {
+			t.Errorf("%q 不应为合法任务类型", taskType)
+		}
 	}
 }
 

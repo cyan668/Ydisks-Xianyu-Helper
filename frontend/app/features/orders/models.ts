@@ -241,6 +241,18 @@ export interface OrderSingleRefreshResponse {
   order: OrderRefreshDetailResponse;
 }
 
+/** 未付款订单改价后的 UI 模型；由 feature adapter 从 transport DTO 归一，不直接暴露 HTTP DTO。 */
+export interface OrderPriceAdjustResult {
+  /** 已改价的订单标识。 */
+  orderId: string;
+  /** 改价后的订单金额，单位为元，固定两位小数。 */
+  amount: string;
+  /** 本地同步状态：succeeded 表示本地金额已更新，local_sync_pending 表示闲鱼已改价但本地待同步。 */
+  status: 'succeeded' | 'local_sync_pending';
+  /** 面向用户的结果说明。 */
+  message: string;
+}
+
 /** 订单批量变更接口的具名响应。 */
 /** 由当前 feature adapter 归一后的 OrderBatchResponse UI 模型；不直接暴露 HTTP DTO。 */
 export interface OrderBatchResponse {
@@ -263,8 +275,8 @@ export interface OrderBatchResponse {
 export interface OrderBatchResult {
   /** 订单平台标识。 */
   order_id?: string;
-  /** 订单动作状态：failed、succeeded 或 reconciliation_required。 */
-  status?: 'failed' | 'succeeded' | 'reconciliation_required';
+  /** 订单动作状态：failed、succeeded、reconciliation_required，或 needs_confirmation（订单曾发过货，需二次确认后才完整发货）。 */
+  status?: 'failed' | 'succeeded' | 'reconciliation_required' | 'needs_confirmation';
   /** 表示该订单是否处理成功。 */
   success?: boolean;
   /** 该订单处理结果说明。 */
@@ -441,4 +453,24 @@ export interface OrderDeliveredCard {
   cardName: string;
   /** 确认发出的 Unix 毫秒时间；待核对记录回退为扣库存时间。 */
   deliveredAtMs: number;
+  /** 实际发出该卡密的账号；订单人工改挂后可能不同于订单当前账号。 */
+  cookieId: string;
+}
+
+/** 待执行的错绑订单改挂确认 UI 模型；目标账号下次一键同步、平台确认后才真正迁移。 */
+export interface OrderOwnershipApproval {
+  /** 被确认改挂的订单号。 */
+  orderId: string;
+  /** 用户确认的真实卖家账号。 */
+  targetCookieId: string;
+  /** 确认时间，Unix 毫秒。 */
+  approvedAtMs: number;
+}
+
+/** 人工补发评价赠品的 UI 结果。 */
+export interface OrderReviewGiftResult {
+  /** sent 表示已发送；queued 表示动作带延迟，已进入延迟队列稍后发送。 */
+  status: 'sent' | 'queued';
+  /** 本次开始执行的评价赠品规则数量。 */
+  startedRules: number;
 }

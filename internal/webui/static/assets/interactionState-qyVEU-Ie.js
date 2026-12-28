@@ -1,0 +1,1 @@
+const u=()=>({submitting:!1,result:"idle"}),n=s=>s.submitting?s:{submitting:!0,result:"idle"},l=(s,t)=>({...s,submitting:!1,result:t?"success":"failure"}),a=s=>s+1,r=(s,t,e,i)=>s===t&&e===i;export{u as a,l as f,r as i,a as n,n as s};

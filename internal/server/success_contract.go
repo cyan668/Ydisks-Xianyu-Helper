@@ -1,8 +1,6 @@
 package server
 
-import (
-	chatapp "xianyu-go/internal/application/chat"
-)
+import chatapp "xianyu-go/internal/application/chat"
 
 // operationResponse 是密码、会话和设置变更接口共用的操作结果 DTO。
 type operationResponse struct {
@@ -153,63 +151,6 @@ type chatMessageDTO struct {
 	SentAt int64 `json:"sent_at"`
 }
 
-// newChatMessageDTOFromApplication 将聊天应用层发送结果转换为 HTTP DTO，避免响应引用数据库模型。
-func newChatMessageDTOFromApplication(message *chatapp.Message) chatMessageDTO {
-	if message == nil {
-		return chatMessageDTO{}
-	}
-	return chatMessageDTO{
-		ID: message.ID, AccountID: message.AccountID, ChatID: message.ChatID,
-		MessageKey: message.MessageKey, Direction: message.Direction,
-		SenderID: message.SenderID, SenderName: message.SenderName,
-		MessageType: message.MessageType, Content: message.Content, MediaDuration: message.MediaDuration,
-		Status: message.Status, ReadStatus: message.ReadStatus, ReadAt: message.ReadAt, SentAt: message.SentAt,
-	}
-}
-
-// newChatMessageDTOsFromApplication 将聊天应用层消息转换为 HTTP DTO，避免响应暴露数据库模型。
-func newChatMessageDTOsFromApplication(messages []chatapp.Message) []chatMessageDTO {
-	// result 是转换后的聊天消息 DTO 列表。
-	result := make([]chatMessageDTO, 0, len(messages))
-	// message 保存当前待转换的应用层消息。
-	for _, message := range messages {
-		result = append(result, chatMessageDTO{
-			ID: message.ID, AccountID: message.AccountID, ChatID: message.ChatID,
-			MessageKey: message.MessageKey, Direction: message.Direction, SenderID: message.SenderID,
-			SenderName: message.SenderName, MessageType: message.MessageType, Content: message.Content, MediaDuration: message.MediaDuration,
-			Status: message.Status, ReadStatus: message.ReadStatus, ReadAt: message.ReadAt, SentAt: message.SentAt,
-		})
-	}
-	return result
-}
-
-// chatEventDTO 是聊天实时推送的具名传输契约，确保 WebSocket 与 HTTP 使用相同的 snake_case 消息字段。
-type chatEventDTO struct {
-	// Type 是实时事件类别，例如 message.created。
-	Type string `json:"type"`
-	// Message 是本次事件关联的非敏感聊天消息；非消息事件可以为空。
-	Message *chatMessageDTO `json:"message,omitempty"`
-	// Session 是本次事件关联的非敏感会话摘要；无需更新会话时可以为空。
-	Session *chatSessionDTO `json:"session,omitempty"`
-}
-
-// newChatEventDTOFromApplication 将应用层实时事件转换为浏览器稳定使用的 WebSocket DTO。
-func newChatEventDTOFromApplication(event chatapp.Event) chatEventDTO {
-	// result 保存转换后的实时事件；指针字段只在应用事件提供对应实体时设置。
-	result := chatEventDTO{Type: event.Type}
-	if event.Message != nil {
-		// message 保存避免 WebSocket 直接序列化应用层 PascalCase 字段的消息 DTO。
-		message := newChatMessageDTOFromApplication(event.Message)
-		result.Message = &message
-	}
-	if event.Session != nil {
-		// session 保存与 HTTP 会话接口一致的 snake_case 会话 DTO。
-		session := newChatSessionDTOFromApplication(*event.Session)
-		result.Session = &session
-	}
-	return result
-}
-
 // chatSessionPageResponse 是聊天会话分页接口的具名响应 DTO。
 type chatSessionPageResponse struct {
 	// Sessions 是当前页聊天会话。
@@ -286,6 +227,8 @@ type orderDTO struct {
 	CreatedAt string `json:"created_at"`
 	// UpdatedAt 是订单更新时间。
 	UpdatedAt string `json:"updated_at"`
+	// OwnershipApproval 是仅详情接口返回的待执行改挂确认；列表与无确认时省略。
+	OwnershipApproval *orderOwnershipApprovalDTO `json:"ownership_approval,omitempty"`
 }
 
 // orderListResponse 是订单分页接口的具名响应 DTO。
@@ -302,58 +245,6 @@ type orderListResponse struct {
 	PageSize int `json:"page_size"`
 	// TotalPages 是总页数。
 	TotalPages int `json:"total_pages"`
-}
-
-// cookieDetailResponse 是单个账号非敏感详情接口的具名响应 DTO。
-type cookieDetailResponse struct {
-	// ID 是账号稳定标识。
-	ID string `json:"id"`
-	// Enabled 表示账号是否允许运行。
-	Enabled bool `json:"enabled"`
-	// AutoConfirm 表示账号是否开启自动发货总开关（库字段 auto_confirm，付款后自动发卡密或发货模板）；不是确认发货开关。
-	AutoConfirm bool `json:"auto_confirm"`
-	// AutoConsign 表示自动发货后是否自动转已发货。
-	AutoConsign bool `json:"auto_consign"`
-	// AutoBargain 表示砍价“待刀成”阶段是否自动免拼。
-	AutoBargain bool `json:"auto_bargain"`
-	// Remark 是账号备注。
-	Remark string `json:"remark"`
-	// PauseDuration 是暂停时长，单位为分钟。
-	PauseDuration int `json:"pause_duration"`
-	// PausedUntil 是暂停结束时间的 Unix 秒。
-	PausedUntil int64 `json:"paused_until"`
-	// Paused 表示账号当前是否处于暂停状态。
-	Paused bool `json:"paused"`
-	// ShowBrowser 表示密码登录是否允许显示浏览器。
-	ShowBrowser bool `json:"show_browser"`
-	// Username 是登录用户名，不包含登录密码。
-	Username string `json:"username"`
-	// Nickname 是平台账号昵称缓存。
-	Nickname string `json:"nickname"`
-	// AvatarURL 是平台账号头像地址。
-	AvatarURL string `json:"avatar_url"`
-	// LoginMethod 是最近一次成功登录方式。
-	LoginMethod string `json:"login_method"`
-	// LastLoginAt 是最近一次成功登录时间。
-	LastLoginAt int64 `json:"last_login_at"`
-	// ProfileError 是资料刷新错误说明。
-	ProfileError string `json:"profile_error"`
-	// HasCookie 表示数据库中存在可用账号记录。
-	HasCookie bool `json:"has_cookie"`
-	// AutoRateEnabled 表示自动评价计划是否启用。
-	AutoRateEnabled bool `json:"auto_rate_enabled"`
-	// RateContent 是自动评价文案。
-	RateContent string `json:"rate_content"`
-	// AutoPolishEnabled 表示自动擦亮计划是否启用。
-	AutoPolishEnabled bool `json:"auto_polish_enabled"`
-	// PolishTime 是自动擦亮的本地时间。
-	PolishTime string `json:"polish_time"`
-	// LastRateScanAt 是最近一次自动评价扫描时间。
-	LastRateScanAt int64 `json:"last_rate_scan_at"`
-	// LastPolishDate 是最近一次自动擦亮日期。
-	LastPolishDate string `json:"last_polish_date"`
-	// LastPolishAt 是最近一次自动擦亮时间。
-	LastPolishAt int64 `json:"last_polish_at"`
 }
 
 // cookieSettingsResponse 是账号设置更新接口的具名成功响应 DTO。
@@ -588,6 +479,8 @@ type automationRunIssueDTO struct {
 	SentCount int `json:"sent_count"`
 	// UpdatedAt 是运行状态最近更新的时间文本。
 	UpdatedAt string `json:"updated_at"`
+	// RuleDeleted 表示规则已随商品删除，此时只允许终止。
+	RuleDeleted bool `json:"rule_deleted"`
 }
 
 // deferredAutomationIssueDTO 是延期任务接口对外暴露的具名 DTO。
@@ -664,6 +557,28 @@ type manualShipRequestDTO struct {
 	OrderIDs []string `json:"order_ids"`
 	// ShipMode 是发货模式。
 	ShipMode string `json:"ship_mode"`
+	// ConfirmPriorDelivery 表示用户已确认订单曾发过货仍要完整发货；省略为 false。
+	ConfirmPriorDelivery bool `json:"confirm_prior_delivery"`
+}
+
+// adjustOrderPriceRequestDTO 是未付款订单改价接口的具名请求 DTO。
+type adjustOrderPriceRequestDTO struct {
+	// Price 是改价后的订单总价，单位为元的十进制文本，最多两位小数；使用文本避免浮点误差。
+	Price string `json:"price"`
+}
+
+// adjustOrderPriceResponseDTO 是未付款订单改价接口的具名响应 DTO。
+type adjustOrderPriceResponseDTO struct {
+	// Success 表示平台已确认改价。
+	Success bool `json:"success"`
+	// OrderID 是已改价的订单标识。
+	OrderID string `json:"order_id"`
+	// Amount 是改价后的订单金额，单位为元，固定两位小数。
+	Amount string `json:"amount"`
+	// Status 是本地同步状态：succeeded 或 local_sync_pending。
+	Status string `json:"status"`
+	// Message 是面向用户的结果说明。
+	Message string `json:"message"`
 }
 
 // qrVerificationRequestDTO 是扫码风控验证完成接口的具名请求 DTO。

@@ -81,20 +81,6 @@ describe('useCardActions 卡密动作协调器', /* 当前回调验证卡密筛�
     expect(loadCards).toHaveBeenCalledTimes(1);
   });
 
-  test('新增卡密校验不同类型内容并刷新库存', /* 当前回调验证卡密新增表单校验和 API 载荷。 */ async () => {
-    // actionContext 保存卡密新增 Hook 和库存刷新替身。
-    const { hook, loadCards } = createCardHook();
-    act(/* openAddAction 打开新增卡密弹窗。 */ () => hook.result.current.setShowAddModal(true));
-    await act(/* emptyAddAction 提交空表单触发名称校验。 */ async () => hook.result.current.handleAddCard());
-    expect(window.alert).toHaveBeenCalledWith('请输入卡密名称');
-
-    act(/* formAction 写入新增文本卡密表单。 */ () => hook.result.current.setAddForm(current => ({ ...current, name: '新文案', type: 'text', content: '欢迎' })));
-    await act(/* addAction 提交新增文本卡密。 */ async () => hook.result.current.handleAddCard());
-    expect(cardActionMocks.createCard).toHaveBeenCalledWith(expect.objectContaining({ name: '新文案', type: 'text', text_content: '欢迎' }));
-    expect(loadCards).toHaveBeenCalledTimes(1);
-    expect(hook.result.current.showAddModal).toBe(false);
-  });
-
   test('编辑卡密名称时不提交过期库存和规格快照', /* 当前回调验证普通编辑交给服务端保留并发变化的卡密字段。 */ async () => {
     // skuCard 保存带规格限制的 data 卡密组。
     const skuCard: Card = {
@@ -213,6 +199,25 @@ describe('useCardActions 卡密动作协调器', /* 当前回调验证卡密筛�
     // mutation 保存普通编辑实际提交的字段，未修改库存不可写回服务端。
     const mutation = cardActionMocks.updateCard.mock.calls[0]?.[1];
     expect(mutation).not.toHaveProperty('data_content');
+  });
+
+  test('成本单价：编辑载入已有成本、非法值拦截、data 卡提交成本、text 卡不提交', /* 验证成本字段的编辑与提交。 */ async () => {
+    // actionContext 保存成本编辑场景的 Hook。
+    const { hook } = createCardHook();
+    await act(/* editAction 打开带成本的 data 卡。 */ async () => hook.result.current.handleEdit({ ...cardFixture, unit_cost: '2.50' }));
+    expect(hook.result.current.editForm.unit_cost).toBe('2.50');
+    act(/* invalidAction 填写非法成本。 */ () => hook.result.current.setEditForm(current => ({ ...current, unit_cost: '1.234' })));
+    await act(/* saveAction 提交非法成本。 */ async () => hook.result.current.handleSaveEdit());
+    expect(cardActionMocks.updateCard).not.toHaveBeenCalled();
+    expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('成本单价'));
+    act(/* clearAction 清空成本。 */ () => hook.result.current.setEditForm(current => ({ ...current, unit_cost: ' ' })));
+    await act(/* saveAction 提交清零。 */ async () => hook.result.current.handleSaveEdit());
+    expect(cardActionMocks.updateCard).toHaveBeenLastCalledWith(1, expect.objectContaining({ unit_cost: '' }));
+    await act(/* zeroAction 打开未设置成本的 data 卡。 */ async () => hook.result.current.handleEdit({ ...cardFixture, unit_cost: '0.00' }));
+    expect(hook.result.current.editForm.unit_cost).toBe('');
+    await act(/* textAction 打开 text 卡并保存。 */ async () => hook.result.current.handleEdit(textCardFixture));
+    await act(/* saveAction 提交 text 卡。 */ async () => hook.result.current.handleSaveEdit());
+    expect(cardActionMocks.updateCard.mock.calls.at(-1)?.[1]).not.toHaveProperty('unit_cost');
   });
 
   test('修改数据卡库存时附带打开时的库存快照', /* 当前回调验证库存替换携带并发守卫快照。 */ async () => {

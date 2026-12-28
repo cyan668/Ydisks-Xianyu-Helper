@@ -25,6 +25,18 @@ type channelRepositoryStub struct {
 	channelErr error
 	// ownedAccount 表示账号归属校验结果。
 	ownedAccount bool
+	// singleBindings 保存单条账号绑定调用序列，便于验证绑定写入。
+	singleBindings []singleBindingCall
+	// singleBindingErr 保存单条账号绑定专用错误，便于区分渠道创建失败。
+	singleBindingErr error
+	// listErr 保存渠道列表专用错误，便于单独验证列表查询失败。
+	listErr error
+	// recordErr 保存渠道详情读取专用错误，便于单独验证更新读取失败。
+	recordErr error
+	// createErr 保存渠道创建专用错误，便于单独验证创建失败。
+	createErr error
+	// updateErr 保存渠道更新专用错误，便于单独验证更新失败。
+	updateErr error
 	// err 保存端口操作失败原因。
 	err error
 	// createdInput 保存最近一次创建输入，便于验证敏感值只进入端口。
@@ -33,30 +45,56 @@ type channelRepositoryStub struct {
 	updatedRecord *ChannelRecord
 	// sentBindings 保存最近一次覆盖绑定请求。
 	sentBindings []int64
+	// channelAccountCalls 保存按渠道整体替换账号集合的调用记录，nil 表示未被调用。
+	channelAccountCalls [][]string
+	// setChannelAccountsErr 保存渠道侧绑定写入的专用错误。
+	setChannelAccountsErr error
 }
 
-// ListChannels 返回预置渠道摘要。
+// singleBindingCall 保存一次单条账号绑定调用参数。
+type singleBindingCall struct {
+	// CookieID 是绑定目标账号标识。
+	CookieID string
+	// ChannelID 是绑定目标渠道标识。
+	ChannelID int64
+	// Enabled 是绑定启用状态。
+	Enabled bool
+}
+
+// ListChannels 返回预置渠道摘要及列表专用错误或通用端口错误。
 func (r *channelRepositoryStub) ListChannels(context.Context, int64) ([]ChannelSummary, error) {
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
 	return r.summaries, r.err
 }
 
-// GetChannelForUpdate 返回预置渠道完整记录。
+// GetChannelForUpdate 返回预置渠道完整记录及详情专用错误或通用端口错误。
 func (r *channelRepositoryStub) GetChannelForUpdate(context.Context, int64, int64) (*ChannelRecord, error) {
+	if r.recordErr != nil {
+		return nil, r.recordErr
+	}
 	return r.record, r.err
 }
 
-// CreateChannel 记录创建输入并返回固定渠道 ID。
+// CreateChannel 记录创建输入并返回固定渠道 ID 或创建专用错误。
 func (r *channelRepositoryStub) CreateChannel(_ context.Context, _ int64, input ChannelInput) (int64, error) {
 	r.createdInput = input
+	if r.createErr != nil {
+		return 0, r.createErr
+	}
 	if r.err != nil {
 		return 0, r.err
 	}
 	return 41, nil
 }
 
-// UpdateChannel 记录更新后的完整渠道记录。
+// UpdateChannel 记录更新后的完整渠道记录并返回更新专用错误或通用端口错误。
 func (r *channelRepositoryStub) UpdateChannel(_ context.Context, _ int64, record ChannelRecord) error {
 	r.updatedRecord = &record
+	if r.updateErr != nil {
+		return r.updateErr
+	}
 	return r.err
 }
 
@@ -92,8 +130,21 @@ func (r *channelRepositoryStub) SetBindings(_ context.Context, _ string, channel
 	return r.err
 }
 
-// SetSingleBinding 返回预置端口错误。
-func (r *channelRepositoryStub) SetSingleBinding(context.Context, string, int64, bool) error {
+// SetChannelAccounts 记录渠道侧整体替换账号集合的调用并返回专用错误或通用端口错误。
+func (r *channelRepositoryStub) SetChannelAccounts(_ context.Context, _, _ int64, cookieIDs []string) error {
+	r.channelAccountCalls = append(r.channelAccountCalls, append([]string{}, cookieIDs...))
+	if r.setChannelAccountsErr != nil {
+		return r.setChannelAccountsErr
+	}
+	return r.err
+}
+
+// SetSingleBinding 记录单条绑定调用并返回单条绑定专用错误或通用端口错误。
+func (r *channelRepositoryStub) SetSingleBinding(_ context.Context, cookieID string, channelID int64, enabled bool) error {
+	r.singleBindings = append(r.singleBindings, singleBindingCall{CookieID: cookieID, ChannelID: channelID, Enabled: enabled})
+	if r.singleBindingErr != nil {
+		return r.singleBindingErr
+	}
 	return r.err
 }
 
@@ -547,5 +598,39 @@ func TestEmailRecipientPatchRejectsAmbiguousUpdates(t *testing.T) {
 	// err 验证纯空白收件地址在存储前被拒绝。
 	if _, err := patchEmailRecipient(`{}`, " "); !errors.Is(err, ErrChannelInvalidInput) {
 		t.Fatal("空收件地址必须拒绝")
+	}
+}
+
+// TestUpdateChannelTypeChangeRequiresConfig 验证更换渠道类型必须同时提交新配置，而同类型或省略类型的部分更新保留原配置。
+func TestUpdateChannelTypeChangeRequiresConfig(t *testing.T) {
+	// webhookType、barkType 是更新请求使用的目标类型；newName 用于验证同类型更新仍可合并名称。
+	webhookType, barkType, newName := "webhook", "bark", "新名"
+	// newConfig 是更换类型时提交的虚构新配置。
+	newConfig := `{"server_url":"https://bark.example.invalid","device_key":"fixture-key"}`
+	// oldConfig 是被保留或被拒绝覆盖的虚构原配置。
+	oldConfig := `{"webhook_url":"https://old.example.invalid"}`
+
+	// 类型变化且未提交配置：拒绝并且不写入存储。
+	rejected := &channelRepositoryStub{record: &ChannelRecord{Name: "旧名", Type: "webhook", Config: oldConfig, Enabled: true}}
+	// rejectErr 保存缺少配置的类型变更的处理结果。
+	rejectErr := NewChannelService(rejected, nil).UpdateChannel(context.Background(), 7, 1, ChannelPatch{Type: &barkType})
+	if !errors.Is(rejectErr, ErrChannelInvalidInput) || rejected.updatedRecord != nil {
+		t.Fatalf("类型变更但缺少配置必须被拒绝: err=%v record=%+v", rejectErr, rejected.updatedRecord)
+	}
+
+	// 类型变化且提交配置：允许，并保存新配置。
+	replaced := &channelRepositoryStub{record: &ChannelRecord{Name: "旧名", Type: "webhook", Config: oldConfig, Enabled: true}}
+	// replaceErr 保存类型与配置一并更新的处理结果。
+	replaceErr := NewChannelService(replaced, nil).UpdateChannel(context.Background(), 7, 1, ChannelPatch{Type: &barkType, Config: &newConfig})
+	if replaceErr != nil || replaced.updatedRecord == nil || replaced.updatedRecord.Type != "bark" || replaced.updatedRecord.Config != newConfig {
+		t.Fatalf("类型与配置同时更新应成功: err=%v record=%+v", replaceErr, replaced.updatedRecord)
+	}
+
+	// 类型不变且未提交配置：允许，原配置原样保留（前端“沿用原配置”提交的正是这种请求）。
+	kept := &channelRepositoryStub{record: &ChannelRecord{Name: "旧名", Type: "webhook", Config: oldConfig, Enabled: true}}
+	// keepErr 保存同类型部分更新的处理结果。
+	keepErr := NewChannelService(kept, nil).UpdateChannel(context.Background(), 7, 1, ChannelPatch{Type: &webhookType, Name: &newName})
+	if keepErr != nil || kept.updatedRecord == nil || kept.updatedRecord.Config != oldConfig || kept.updatedRecord.Name != newName {
+		t.Fatalf("同类型部分更新应保留原配置: err=%v record=%+v", keepErr, kept.updatedRecord)
 	}
 }

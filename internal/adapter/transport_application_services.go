@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	adminapp "xianyu-go/internal/application/admin"
+	agentreplyapp "xianyu-go/internal/application/agentreply"
 	analyticsapp "xianyu-go/internal/application/analytics"
 	automationapp "xianyu-go/internal/application/automation"
 	blockapp "xianyu-go/internal/application/buyerblock"
@@ -75,10 +76,14 @@ type TransportApplicationServices struct {
 	DefaultReplies *defaultreplyapp.Service
 	// ItemGreetings 提供商品首次回复规则用例。
 	ItemGreetings *itemgreetingapp.Service
+	// AgentReplies 提供账号外部 Agent 回复配置与连接测试用例。
+	AgentReplies *agentreplyapp.Service
+	// ItemGroups 提供商品分组（每组独立 Agent 配置）用例。
+	ItemGroups *agentreplyapp.GroupService
+	// Keywords 提供关键词、商品兜底和消息过滤配置用例。
+	Keywords *keywordsapp.Service
 	// BuyerBlocks 提供交易黑名单管理用例。
 	BuyerBlocks *blockapp.Service
-	// Keywords 提供关键词和指定商品回复规则用例。
-	Keywords *keywordsapp.Service
 	// RuntimeLogs 提供管理员运行日志查询用例。
 	RuntimeLogs *logsapp.Service
 }
@@ -111,7 +116,7 @@ func NewTransportApplicationServices(options TransportApplicationServiceOptions)
 		Admin:                  adminapp.NewServiceWithRuntime(options.AdminSettingsDependencies.NewAdminRepository(), options.AdminRuntime),
 		AccountTasks:           automationapp.NewService(options.AutomationDependencies.NewAccountTaskRepository(), options.AccountTaskRunner),
 		UncertainNotifications: notificationsapp.New(options.MiscDependencies.NewNotificationUncertainRepository()),
-		NotificationChannels:   notificationsapp.NewChannelService(options.MiscDependencies.NewNotificationChannelRepository(), options.ChannelSender),
+		NotificationChannels:   notificationsapp.NewChannelServiceWithFeishu(options.MiscDependencies.NewNotificationChannelRepository(), options.ChannelSender, NewFeishuRegistrar()),
 		Analytics:              analyticsapp.NewService(options.MiscDependencies.NewAnalyticsRepository()),
 		AutomationIssues:       automationapp.NewIssueService(automationRepository),
 		AutomationAudit:        automationapp.NewAuditService(automationRepository),
@@ -123,6 +128,8 @@ func NewTransportApplicationServices(options TransportApplicationServiceOptions)
 		DefaultReplies:         defaultreplyapp.NewService(options.AutomationDependencies.NewDefaultReplyRepository()),
 		ItemGreetings:          itemgreetingapp.NewService(options.AutomationDependencies.NewItemGreetingRepository()),
 		BuyerBlocks:            blockapp.NewServiceWithPlatform(options.AutomationDependencies.NewBuyerBlockRepository(), options.BuyerBlockPlatform),
+		AgentReplies:           agentreplyapp.NewService(options.AutomationDependencies.NewAgentReplyRepository(), NewAgentReplyTester()),
+		ItemGroups:             agentreplyapp.NewGroupService(options.AutomationDependencies.NewItemGroupRepository()),
 		Keywords:               keywordsapp.NewService(options.AutomationDependencies.NewKeywordRepository()),
 		RuntimeLogs:            logsapp.NewService(options.RuntimeLogSource),
 	}
@@ -138,7 +145,7 @@ func (services *TransportApplicationServices) Validate() error {
 	if services == nil {
 		return fmt.Errorf("transport 应用服务集合不能为空")
 	}
-	if services.Settings == nil || services.Admin == nil || services.AccountTasks == nil || services.UncertainNotifications == nil || services.NotificationChannels == nil || services.Analytics == nil || services.AutomationIssues == nil || services.AutomationAudit == nil || services.AutomationRules == nil || services.DeliveryTemplates == nil || services.Cards == nil || services.APICardTester == nil || services.PublishAutomationRules == nil || services.DefaultReplies == nil || services.ItemGreetings == nil || services.BuyerBlocks == nil || services.Keywords == nil || services.RuntimeLogs == nil {
+	if services.Settings == nil || services.Admin == nil || services.AccountTasks == nil || services.UncertainNotifications == nil || services.NotificationChannels == nil || services.Analytics == nil || services.AutomationIssues == nil || services.AutomationAudit == nil || services.AutomationRules == nil || services.DeliveryTemplates == nil || services.Cards == nil || services.APICardTester == nil || services.PublishAutomationRules == nil || services.DefaultReplies == nil || services.ItemGreetings == nil || services.AgentReplies == nil || services.ItemGroups == nil || services.BuyerBlocks == nil || services.Keywords == nil || services.RuntimeLogs == nil {
 		return fmt.Errorf("transport 应用服务集合存在未装配服务")
 	}
 	return nil

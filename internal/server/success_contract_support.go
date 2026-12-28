@@ -7,26 +7,6 @@ import (
 	notificationsapp "xianyu-go/internal/application/notifications"
 )
 
-// aiReplySettingsResponse 是账号 AI 回复设置接口的具名响应 DTO。
-type aiReplySettingsResponse struct {
-	// CookieID 是账号稳定标识；默认配置响应省略该字段。
-	CookieID string `json:"cookie_id,omitempty"`
-	// AIEnabled 表示账号 AI 回复是否启用。
-	AIEnabled bool `json:"ai_enabled"`
-	// AutoAdjustPriceEnabled 表示有效 AI 报价是否会触发真实订单改价。
-	AutoAdjustPriceEnabled bool `json:"auto_adjust_price_enabled"`
-	// MaxDiscountPercent 是允许的最大折扣比例。
-	MaxDiscountPercent int `json:"max_discount_percent"`
-	// MaxDiscountAmount 是允许的最大折扣金额。
-	MaxDiscountAmount int `json:"max_discount_amount"`
-	// MaxBargainRounds 是允许的最大砍价轮次。
-	MaxBargainRounds int `json:"max_bargain_rounds"`
-	// CustomPrompts 是账号自定义提示词或客服规则。
-	CustomPrompts string `json:"custom_prompts"`
-	// AIMode 是 AI 工作模式。
-	AIMode string `json:"ai_mode"`
-}
-
 // aiModelsResponse 是 AI 模型发现接口的具名响应 DTO。
 type aiModelsResponse struct {
 	// Models 是远端可用模型名称列表。
@@ -67,6 +47,8 @@ type cardResponse struct {
 	DataContent string `json:"data_content"`
 	// ImageURL 是图片卡券地址。
 	ImageURL string `json:"image_url"`
+	// LibraryImageID 是图片卡券引用的图片库图片主键；0 或省略表示未使用图片库。
+	LibraryImageID int64 `json:"library_image_id,omitempty"`
 	// Description 是卡券组描述。
 	Description string `json:"description"`
 	// Enabled 表示卡券组是否启用。
@@ -83,6 +65,8 @@ type cardResponse struct {
 	UserID int64 `json:"user_id,omitempty"`
 	// SoldCount 是该卡密组已确认售出的记录数，来自售出台账。
 	SoldCount int64 `json:"sold_count"`
+	// UnitCost 是单位成本（元，两位小数文本），未设置时为 "0.00"。
+	UnitCost string `json:"unit_cost"`
 }
 
 // cardBatchResponse 是卡券批量创建接口的具名响应 DTO。
@@ -218,6 +202,8 @@ type categoryRecommendationResponse struct {
 	Success bool `json:"success"`
 	// Category 是推荐的商品类目。
 	Category publishCategoryResponse `json:"category"`
+	// Candidates 是按推荐优先级排序的候选类目，首项即 Category，供用户手动改选。
+	Candidates []publishCategoryResponse `json:"candidates"`
 }
 
 // publishCategoryResponse 是商品类目 HTTP 响应的稳定 DTO，不泄露平台包类型。
@@ -398,6 +384,8 @@ type defaultReplyResponse struct {
 	ReplyContent string `json:"reply_content"`
 	// ReplyImageURL 是默认图片回复地址。
 	ReplyImageURL string `json:"reply_image_url,omitempty"`
+	// ReplyLibraryImageID 是默认回复引用的图片库图片主键；0 或省略表示未使用图片库。
+	ReplyLibraryImageID int64 `json:"reply_library_image_id,omitempty"`
 	// ReplyOnce 表示是否只回复一次。
 	ReplyOnce bool `json:"reply_once"`
 }
@@ -406,7 +394,7 @@ type defaultReplyResponse struct {
 func newDefaultReplyResponse(cookieID string, reply defaultreplyapp.Reply) defaultReplyResponse {
 	return defaultReplyResponse{
 		CookieID: cookieID, Enabled: reply.Enabled, ReplyContent: reply.ReplyContent,
-		ReplyImageURL: reply.ReplyImageURL, ReplyOnce: reply.ReplyOnce,
+		ReplyImageURL: reply.ReplyImageURL, ReplyLibraryImageID: reply.ReplyLibraryImageID, ReplyOnce: reply.ReplyOnce,
 	}
 }
 
@@ -422,6 +410,8 @@ type accountTaskSettingsResponse struct {
 	AutoPolishEnabled bool `json:"auto_polish_enabled"`
 	// PolishTime 是自动擦亮本地时间。
 	PolishTime string `json:"polish_time"`
+	// AutoFlowerEnabled 表示买家确认收货后是否自动向买家索要小红花。
+	AutoFlowerEnabled bool `json:"auto_flower_enabled"`
 	// LastRateScanAt 是最近一次评价扫描时间。
 	LastRateScanAt int64 `json:"last_rate_scan_at"`
 	// LastPolishDate 是最近一次擦亮日期。
@@ -682,6 +672,12 @@ type salesStatsResponse struct {
 	RefundedOrders int `json:"refunded_orders"`
 	// Daily 是按用户本地日期聚合的销售明细。
 	Daily []salesDailyStatsResponse `json:"daily"`
+	// CostAmount 是计入销售额订单的卡密成本合计（元），按发货时的卡密组成本快照计算。
+	CostAmount float64 `json:"cost_amount"`
+	// GrossProfit 是销售额减成本（元）；未设置成本的订单按零成本计入。
+	GrossProfit float64 `json:"gross_profit"`
+	// CostedOrders 是计入销售额且有成本记录的订单数。
+	CostedOrders int `json:"costed_orders"`
 }
 
 // validOrdersResponse 是有效订单分页查询的具名响应 DTO。

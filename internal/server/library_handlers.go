@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,6 +14,7 @@ import (
 
 	itemapp "xianyu-go/internal/application/items"
 	libraryapp "xianyu-go/internal/application/library"
+	"xianyu-go/internal/auth"
 )
 
 const (
@@ -50,7 +53,7 @@ func writeLibraryError(w http.ResponseWriter, r *http.Request, err error, fallba
 	var validation *libraryapp.ValidationError
 	switch {
 	case errors.As(err, &inUse):
-		writeErrDetails(w, http.StatusConflict, "conflict", "图片仍被商品模板引用，请先修改模板", middleware.GetReqID(r.Context()),
+		writeErrDetails(w, http.StatusConflict, "conflict", "图片仍被模板、回复或卡密引用，请先移除引用后再删除", middleware.GetReqID(r.Context()),
 			map[string]any{"templates": inUse.Templates})
 	case errors.As(err, &validation):
 		writeErrRequest(w, r, http.StatusBadRequest, validation.Message)
@@ -58,10 +61,14 @@ func writeLibraryError(w http.ResponseWriter, r *http.Request, err error, fallba
 		writeErrRequest(w, r, http.StatusNotFound, "图片不存在")
 	case errors.Is(err, libraryapp.ErrTemplateNotFound):
 		writeErrRequest(w, r, http.StatusNotFound, "商品模板不存在")
+	case errors.Is(err, libraryapp.ErrImportNotFound):
+		writeErrRequest(w, r, http.StatusNotFound, "导入任务不存在或已过期，请重新上传表格")
+	case errors.Is(err, libraryapp.ErrImportBusy):
+		writeErrRequest(w, r, http.StatusConflict, "导入任务正在处理中，请稍候")
 	case errors.Is(err, itemapp.ErrBatchPreviewNoRows):
 		writeErrRequest(w, r, http.StatusBadRequest, "没有可发布的商品")
 	default:
-		writeErrRequest(w, r, http.StatusInternalServerError, fallback)
+		writeInternalErrRequest(w, r, http.StatusInternalServerError, fallback, err)
 	}
 }
 
@@ -270,6 +277,10 @@ func (s *Server) saveLibraryTemplate(w http.ResponseWriter, r *http.Request, upd
 			return
 		}
 	}
+	if auth.APIKeyFromContext(r.Context()) != nil && !hasCompleteTemplateAutomation(r) {
+		writeErrRequest(w, r, http.StatusBadRequest, "缺少 automation：模板写入是整体覆盖，请提交包含 paid_delivery、review_gift、review_request 的完整配置")
+		return
+	}
 	// req 是请求体 DTO。
 	var req libraryTemplateRequest
 	// decodeErr 保存 decodeJSON 调用的失败原因。
@@ -300,6 +311,30 @@ func (s *Server) saveLibraryTemplate(w http.ResponseWriter, r *http.Request, upd
 		return
 	}
 	writeJSON(w, status, newLibraryTemplateResponse(saved))
+}
+
+// hasCompleteTemplateAutomation 判断请求是否显式提交了三类自动化配置；访问令牌省略任一项都会静默关闭对应功能。
+// 读取后把请求体放回 r，供后续常规解码；读取或解析失败时返回 true，由常规解码给出格式错误。
+func hasCompleteTemplateAutomation(r *http.Request) bool {
+	// body、readErr 保存请求体及读取错误。
+	body, readErr := io.ReadAll(io.LimitReader(r.Body, maxJSONRequestBytes+1))
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	// presence 只记录各配置项是否出现，null 与省略同样视为缺失。
+	var presence struct {
+		// Automation 是自动化配置对象。
+		Automation *struct {
+			// PaidDelivery、ReviewGift、ReviewRequest 分别是付款发货、评价赠品和求评价配置。
+			PaidDelivery  *struct{} `json:"paid_delivery"`
+			ReviewGift    *struct{} `json:"review_gift"`
+			ReviewRequest *struct{} `json:"review_request"`
+		} `json:"automation"`
+	}
+	if readErr != nil || json.Unmarshal(body, &presence) != nil {
+		return true
+	}
+	// automation 是请求提交的自动化配置。
+	automation := presence.Automation
+	return automation != nil && automation.PaidDelivery != nil && automation.ReviewGift != nil && automation.ReviewRequest != nil
 }
 
 // deleteLibraryTemplate 删除商品模板。

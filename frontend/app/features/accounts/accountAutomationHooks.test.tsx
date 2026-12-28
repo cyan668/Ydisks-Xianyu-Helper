@@ -22,7 +22,7 @@ const updateSettingsMock = vi.mocked(updateAccountTaskSettings);
 const accountFixture: AccountDetail = { id: 'account-1', enabled: true, auto_confirm: false, auto_consign: false, auto_bargain: false, auto_rate_enabled: true, rate_content: '交易愉快', auto_polish_enabled: false, polish_time: '03:00' };
 
 // settingsFixture 是账号任务接口返回的完整设置对象。
-const settingsFixture: AccountTaskSettingsResponse = { account_id: 'account-1', auto_rate_enabled: true, rate_content: '已保存文案', auto_polish_enabled: true, polish_time: '04:00', last_rate_scan_at: 0, last_polish_date: '', last_polish_at: 0 };
+const settingsFixture: AccountTaskSettingsResponse = { account_id: 'account-1', auto_rate_enabled: true, rate_content: '已保存文案', auto_polish_enabled: true, polish_time: '04:00', auto_flower_enabled: true, last_rate_scan_at: 0, last_polish_date: '', last_polish_at: 0 };
 
 // onSavedFixture 是保存或执行成功后的页面同步回调替身。
 const onSavedFixture = vi.fn();
@@ -83,6 +83,33 @@ describe('useAccountAutomation', /* 当前回调处理账号任务 Hook 的请�
     );
     expect(updateSettingsMock).toHaveBeenCalledTimes(2);
     expect(hook.result.current.error).toBe('');
+    hook.unmount();
+  });
+
+  test('读取完成前不提交保存或执行', /* 当前回调验证加载门禁。 */ async () => {
+    getSettingsMock.mockReturnValue(new Promise(/* 保持读取请求未完成。 */ () => {}));
+    // hook 是读取中的账号任务 Hook。
+    const hook = renderHook(renderAutomationHook);
+    await act(/* 读取中尝试保存和执行。 */ async () => { await hook.result.current.save(); await hook.result.current.run('auto_polish'); });
+    expect(updateSettingsMock).not.toHaveBeenCalled();
+    expect(runTaskMock).not.toHaveBeenCalled();
+    hook.unmount();
+  });
+
+  test('保存成功给出提示，修改草稿后提示与旧重试失效', /* 当前回调验证提示生命周期。 */ async () => {
+    // hook 是账号任务 Hook 的渲染结果。
+    const hook = renderHook(renderAutomationHook);
+    await waitFor(/* 等待设置读取。 */ () => expect(hook.result.current.loading).toBe(false));
+    await act(/* 保存成功。 */ async () => hook.result.current.save());
+    expect(hook.result.current.saved).toBe(true);
+    act(/* 修改草稿。 */ () => hook.result.current.setForm(/* 改文案。 */ current => ({ ...current, rate_content: '新文案' })));
+    expect(hook.result.current.saved).toBe(false);
+    updateSettingsMock.mockRejectedValueOnce(new Error('保存失败'));
+    await act(/* 保存失败。 */ async () => hook.result.current.save());
+    expect(hook.result.current.saved).toBe(false);
+    act(/* 再次修改草稿。 */ () => hook.result.current.setForm(/* 改时间。 */ current => ({ ...current, polish_time: '05:00' })));
+    expect(hook.result.current.error).toBe('');
+    expect(hook.result.current.retryAvailable).toBe(false);
     hook.unmount();
   });
 

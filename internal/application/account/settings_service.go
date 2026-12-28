@@ -30,6 +30,18 @@ type SettingsUpdateInput struct {
 	AutoConsign *bool
 	// AutoBargain 是可选的砍价“待刀成”阶段自动免拼开关。
 	AutoBargain *bool
+	// AutoRelist 是可选的“售出后自动上架”开关。
+	AutoRelist *bool
+	// ConsignProofMode 是可选的确认发货凭证模式（delivery/fixed/none）。
+	ConsignProofMode *string
+	// ConsignProofText 是可选的固定文字模式凭证文本，不得填写卡密或平台凭证。
+	ConsignProofText *string
+	// ManualTakeoverMinutes 是可选的人工介入暂停分钟数（0 关闭，最大 1440）。
+	ManualTakeoverMinutes *int
+	// ManualTakeoverScope 是可选的人工介入暂停范围（ai/all）。
+	ManualTakeoverScope *string
+	// ReplyMergeSeconds 是可选的买家分段消息合并等待秒数（1–10）。
+	ReplyMergeSeconds *int
 	// PauseDuration 是可选的暂停时长，单位为分钟；零表示立即恢复。
 	PauseDuration *int
 	// Username 是可选的密码登录用户名更新值。
@@ -155,6 +167,18 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, input SettingsUpda
 	if input.AccountID == "" {
 		return SettingsResult{}, errors.New("缺少账号 ID")
 	}
+	// proofErr 在取锁前拒绝非法的确认发货凭证输入，避免无效请求占用账号凭证锁。
+	if proofErr := validateConsignProofInput(input.ConsignProofMode, input.ConsignProofText); proofErr != nil {
+		return SettingsResult{}, proofErr
+	}
+	// takeoverErr 在取锁前拒绝越界的人工介入暂停分钟数或未知范围。
+	if takeoverErr := validateManualTakeoverInput(input.ManualTakeoverMinutes, input.ManualTakeoverScope); takeoverErr != nil {
+		return SettingsResult{}, takeoverErr
+	}
+	// mergeErr 在取锁前拒绝越界的合并等待秒数。
+	if mergeErr := validateReplyMergeInput(input.ReplyMergeSeconds); mergeErr != nil {
+		return SettingsResult{}, mergeErr
+	}
 	// unlock 负责释放本次账号设置写入的凭证锁，锁覆盖 Cookie、metadata 和旧 Token 的完整替换。
 	unlock := s.repository.LockCredentials(input.AccountID)
 	// pausedUntil、updateErr 保存设置事务返回的暂停截止时间和错误。
@@ -173,23 +197,50 @@ func (s *SettingsService) UpdateSettings(ctx context.Context, input SettingsUpda
 	// Cookie、metadata 与旧 Token 都已完成转换后才释放锁；后续运行时 I/O 不得占用该锁。
 	unlock()
 	if input.Cookie != nil && s.runtime != nil {
-		// lock 串行化状态复核与重启；顺序为转换锁在先，运行时内部短凭证锁在后。
-		lock := s.transitionLock(input.AccountID)
-		lock.Lock()
-		defer lock.Unlock()
-		// enabled、statusErr 是转换锁内的最新启用状态及查询错误，防止旧快照越过已完成的停用。
-		enabled, statusErr := s.repository.StatusOwned(ctx, input.UserID, input.AccountID)
-		if statusErr == nil && enabled {
-			// restartErr 保存凭证锁外、转换锁内的运行时重启错误；Cookie 主写入仍保留，但数据库必须补偿为停用避免状态失真。
-			restartErr := s.runtime.Restart(ctx, input.AccountID)
-			if restartErr != nil {
-				// compensationErr 保存重启失败后写回停用状态的错误；两个错误共同决定调用方是否需要人工恢复。
-				compensationErr := s.setStatusLocked(ctx, input.UserID, input.AccountID, false, "runtime_restart_failed")
-				result.RuntimeError = fmt.Errorf("%w: %v", ErrRuntimeStartUnavailable, errors.Join(restartErr, compensationErr))
-			}
-		}
+		result.RuntimeError = s.restartIfEnabled(ctx, input.UserID, input.AccountID)
 	}
 	return result, nil
+}
+
+// RestartEnabled 在账号转换锁内按最新状态重启已启用的账号；停用账号和未装配运行时时什么都不做。
+//
+// 账号级代理绑定或代理参数变化后调用：运行时的 WebSocket、续期和浏览器客户端在构造时固定，必须重启才能生效。
+// 重启失败会把账号补偿为停用（原因 runtime_restart_failed）并返回包装了 ErrRuntimeStartUnavailable 的错误。
+func (s *SettingsService) RestartEnabled(ctx context.Context, userID int64, accountID string) error {
+	if s == nil || s.repository == nil {
+		return errors.New("账号设置服务未初始化")
+	}
+	if s.runtime == nil {
+		return nil
+	}
+	return s.restartIfEnabled(ctx, userID, accountID)
+}
+
+// restartIfEnabled 持有账号转换锁复核启用状态并重启运行时；失败时补偿为停用。
+//
+// 调用方不得持有凭证锁：顺序为转换锁在先，运行时内部短凭证锁在后。
+func (s *SettingsService) restartIfEnabled(ctx context.Context, userID int64, accountID string) error {
+	// lock 串行化状态复核与重启。
+	lock := s.transitionLock(accountID)
+	lock.Lock()
+	defer lock.Unlock()
+	// enabled、statusErr 是转换锁内的最新启用状态及查询错误，防止旧快照越过已完成的停用。
+	enabled, statusErr := s.repository.StatusOwned(ctx, userID, accountID)
+	if statusErr != nil && ctx.Err() != nil {
+		// 调用方上下文已取消：账号可能仍在旧路由上运行，必须让调用方看到“未重启”，不能当作未启用。
+		return statusErr
+	}
+	if statusErr != nil || !enabled {
+		return nil
+	}
+	// restartErr 保存凭证锁外、转换锁内的运行时重启错误；主写入仍保留，但数据库必须补偿为停用避免状态失真。
+	restartErr := s.runtime.Restart(ctx, accountID)
+	if restartErr == nil {
+		return nil
+	}
+	// compensationErr 保存重启失败后写回停用状态的错误；两个错误共同决定调用方是否需要人工恢复。
+	compensationErr := s.setStatusLocked(ctx, userID, accountID, false, "runtime_restart_failed")
+	return fmt.Errorf("%w: %v", ErrRuntimeStartUnavailable, errors.Join(restartErr, compensationErr))
 }
 
 // setStatusLocked 在短凭证锁内写入账号启用状态；调用方不得在持有该锁时执行运行时或平台 I/O。

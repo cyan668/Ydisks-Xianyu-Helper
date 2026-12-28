@@ -5,7 +5,9 @@ package settings
 import (
 	"context"
 	"errors"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +19,44 @@ var ErrAccountNotFound = errors.New("设置账号不存在")
 
 // ErrForbidden 表示目标账号属于其他用户。
 var ErrForbidden = errors.New("无权操作该账号设置")
+
+// ErrInvalidAIProtocol 表示模型协议不是 openai 或 anthropic。
+var ErrInvalidAIProtocol = errors.New("AI 协议无效，仅支持 openai 或 anthropic")
+
+// AIUpstreamError 标记错误来自对远端 AI 服务的调用（含地址、响应内容问题），
+// 以便传输层与本地设置读取、审计写入等内部故障区分。错误文本沿用模型客户端的原文。
+type AIUpstreamError struct {
+	// Err 是模型客户端返回的原始错误，不含 API 密钥。
+	Err error
+}
+
+// Error 返回模型客户端的原始错误文本。
+func (e *AIUpstreamError) Error() string { return e.Err.Error() }
+
+// Unwrap 返回原始错误，保留调用方的 errors.Is/As 判断。
+func (e *AIUpstreamError) Unwrap() error { return e.Err }
+
+// AIInputError 标记 AI 调用发出前即可判定的输入问题（地址为空或格式错误、未选择模型）。
+type AIInputError struct {
+	// Err 是可直接展示给用户的原始错误，不含 API 密钥。
+	Err error
+}
+
+// Error 返回输入问题的原始错误文本。
+func (e *AIInputError) Error() string { return e.Err.Error() }
+
+// Unwrap 返回原始错误，保留调用方的 errors.Is/As 判断。
+func (e *AIInputError) Unwrap() error { return e.Err }
+
+// classifyAIClientError 保留模型客户端标记的输入问题，其余错误一律标记为上游调用错误。
+func classifyAIClientError(err error) error {
+	// input 接收模型客户端返回的输入问题标记。
+	var input *AIInputError
+	if errors.As(err, &input) {
+		return err
+	}
+	return &AIUpstreamError{Err: err}
+}
 
 // ErrConfigNotFound 表示账号存在但尚未保存 AI 回复设置。
 var ErrConfigNotFound = errors.New("AI 回复设置不存在")
@@ -50,6 +90,10 @@ type AIReplySettings struct {
 	CustomPrompts string
 	// AIMode 是 AI 工作模式：bargain_only 或 full_service。
 	AIMode string
+	// OrderContextEnabled 表示是否把买家在当前商品下的本地订单阶段作为事实提供给 AI；默认关闭。
+	OrderContextEnabled bool
+	// HandoffEnabled 表示是否允许 AI 判断需要人工时发送“买家请求人工客服”通知并暂停 AI；默认关闭。
+	HandoffEnabled bool
 }
 
 // AuditRecord 是敏感设置访问审计的非敏感应用模型。
@@ -107,9 +151,10 @@ type Repository interface {
 // ModelClient 定义读取远端 AI 模型列表所需的最小网络能力。
 type ModelClient interface {
 	// Fetch 获取指定 AI 服务地址的模型名称，调用方不得把 API 密钥写入日志或响应。
-	Fetch(ctx context.Context, baseURL, apiKey string) ([]string, error)
-	// TestConnection 发送一次最小 chat completion 请求验证端点可用性。
-	TestConnection(ctx context.Context, baseURL, apiKey, model string) (AIConnectionTestResult, error)
+	// protocol 是 openai 或 anthropic，已由应用服务归一化。
+	Fetch(ctx context.Context, baseURL, apiKey, protocol string) ([]string, error)
+	// TestConnection 发送一次最小对话请求验证端点可用性；protocol 同 Fetch。
+	TestConnection(ctx context.Context, baseURL, apiKey, model, protocol string) (AIConnectionTestResult, error)
 }
 
 // AIConnectionTestResult 是连接测试的应用层诊断模型。
@@ -176,7 +221,14 @@ func (s *Service) GetSystem(ctx context.Context, userID int64) (map[string]strin
 	if err := s.audit(ctx, AuditRecord{UserID: userID, Action: "settings.read", Resource: "system_settings", Keys: keys}); err != nil {
 		return nil, err
 	}
-	return s.repository.RedactedSystem(ctx)
+	// values、err 是脱敏后的系统设置与读取错误。
+	values, err := s.repository.RedactedSystem(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// 专用设置键不进入通用设置视图，避免设置页整表保存时把它原样写回。
+	delete(values, AllowLANAccessKey)
+	return values, nil
 }
 
 // ApplySystemChanges 校验并原子保存系统设置，敏感命令写入前必须完成审计。
@@ -227,6 +279,9 @@ func (s *Service) SetSystem(ctx context.Context, userID int64, key, value, actio
 	key = strings.TrimSpace(key)
 	if key == "" || len(key) > 100 {
 		return errors.New("设置键无效")
+	}
+	if IsReservedSettingKey(key) {
+		return ErrReservedSettingKey
 	}
 	if s.repository.IsSensitiveSettingKey(key) {
 		// change 是敏感设置的显式三态命令。
@@ -341,13 +396,19 @@ func (s *Service) UpsertAIReply(ctx context.Context, userID int64, cookieID stri
 }
 
 // ListAIModels 读取远端模型目录，API 密钥使用前必须经过受控读取或审计。
-func (s *Service) ListAIModels(ctx context.Context, userID int64, baseURL, apiKey string) ([]string, error) {
+// protocol 为空时使用系统设置 ai_api_protocol（默认 openai）。
+func (s *Service) ListAIModels(ctx context.Context, userID int64, baseURL, apiKey, protocol string) ([]string, error) {
 	// err 表示设置 Port 未装配或用户身份无效。
 	if err := s.validateUser(userID); err != nil {
 		return nil, err
 	}
 	if s.modelClient == nil {
 		return nil, errors.New("AI 模型客户端未初始化")
+	}
+	// protocol、protocolErr 是归一化后的模型协议及设置读取或取值错误。
+	protocol, protocolErr := s.resolveAIProtocol(ctx, protocol)
+	if protocolErr != nil {
+		return nil, protocolErr
 	}
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {
@@ -358,9 +419,7 @@ func (s *Service) ListAIModels(ctx context.Context, userID int64, baseURL, apiKe
 			return nil, err
 		}
 	}
-	if baseURL == "" {
-		baseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-	}
+	baseURL = defaultAIBaseURL(baseURL, protocol)
 	apiKey = strings.TrimSpace(apiKey)
 	if apiKey == "" {
 		// err 表示敏感 API 密钥读取或审计失败。
@@ -373,18 +432,29 @@ func (s *Service) ListAIModels(ctx context.Context, userID int64, baseURL, apiKe
 	err := s.audit(ctx, AuditRecord{UserID: userID, Action: "settings.use", Resource: "ai_models", Keys: []string{"ai_api_key"}}); err != nil {
 		return nil, err
 	}
-	return s.modelClient.Fetch(ctx, baseURL, apiKey)
+	// models、fetchErr 分别保存远端模型目录及模型客户端错误。
+	models, fetchErr := s.modelClient.Fetch(ctx, baseURL, apiKey, protocol)
+	if fetchErr != nil {
+		return nil, classifyAIClientError(fetchErr)
+	}
+	return models, nil
 }
 
 // TestAIConnection 发送一次最小对话请求验证 API 地址、密钥和模型的组合。
 // baseURL 和 apiKey 为空时回退到系统设置，与 ListAIModels 的解析逻辑一致。
-func (s *Service) TestAIConnection(ctx context.Context, userID int64, baseURL, apiKey, model string) (AIConnectionTestResult, error) {
+// protocol 为空时使用系统设置 ai_api_protocol（默认 openai）。
+func (s *Service) TestAIConnection(ctx context.Context, userID int64, baseURL, apiKey, model, protocol string) (AIConnectionTestResult, error) {
 	// err 表示服务依赖或当前用户身份校验失败。
 	if err := s.validateUser(userID); err != nil {
 		return AIConnectionTestResult{}, err
 	}
 	if s.modelClient == nil {
 		return AIConnectionTestResult{}, errors.New("AI 模型客户端未初始化")
+	}
+	// protocol、protocolErr 是归一化后的模型协议及设置读取或取值错误。
+	protocol, protocolErr := s.resolveAIProtocol(ctx, protocol)
+	if protocolErr != nil {
+		return AIConnectionTestResult{}, protocolErr
 	}
 	baseURL = strings.TrimSpace(baseURL)
 	if baseURL == "" {
@@ -395,9 +465,7 @@ func (s *Service) TestAIConnection(ctx context.Context, userID int64, baseURL, a
 			return AIConnectionTestResult{}, lookupErr
 		}
 	}
-	if baseURL == "" {
-		baseURL = "https://dashscope.aliyuncs.com/compatible-mode/v1"
-	}
+	baseURL = defaultAIBaseURL(baseURL, protocol)
 	apiKey = strings.TrimSpace(apiKey)
 	if apiKey == "" {
 		// secretErr 表示受控读取已保存 API Key 或写入相应审计时产生的错误。
@@ -419,7 +487,43 @@ func (s *Service) TestAIConnection(ctx context.Context, userID int64, baseURL, a
 			return AIConnectionTestResult{}, lookupErr
 		}
 	}
-	return s.modelClient.TestConnection(ctx, baseURL, apiKey, model)
+	// result、callErr 分别保存连接诊断结果及模型客户端错误。
+	result, callErr := s.modelClient.TestConnection(ctx, baseURL, apiKey, model, protocol)
+	if callErr != nil {
+		return result, classifyAIClientError(callErr)
+	}
+	return result, nil
+}
+
+// resolveAIProtocol 归一化模型协议：为空时读取系统设置 ai_api_protocol，仍为空按 openai；取值无效时返回 ErrInvalidAIProtocol。
+func (s *Service) resolveAIProtocol(ctx context.Context, protocol string) (string, error) {
+	protocol = strings.ToLower(strings.TrimSpace(protocol))
+	if protocol == "" {
+		// err 表示系统协议设置读取失败。
+		var err error
+		if protocol, err = s.repository.GetSystem(ctx, "ai_api_protocol"); err != nil {
+			return "", err
+		}
+		protocol = strings.ToLower(strings.TrimSpace(protocol))
+	}
+	switch protocol {
+	case "", "openai":
+		return "openai", nil
+	case "anthropic":
+		return "anthropic", nil
+	}
+	return "", ErrInvalidAIProtocol
+}
+
+// defaultAIBaseURL 在地址为空时返回协议对应的默认服务地址。
+func defaultAIBaseURL(baseURL, protocol string) string {
+	if strings.TrimSpace(baseURL) != "" {
+		return baseURL
+	}
+	if protocol == "anthropic" {
+		return "https://api.anthropic.com"
+	}
+	return "https://dashscope.aliyuncs.com/compatible-mode/v1"
 }
 
 // validateRepository 检查应用服务的基础设施 Port 是否已装配。
@@ -471,6 +575,9 @@ func (s *Service) validateValues(values map[string]string) error {
 		if key == "" || len(key) > 100 {
 			return errors.New("设置键无效")
 		}
+		if IsReservedSettingKey(key) {
+			return ErrReservedSettingKey
+		}
 		if s.repository.IsSensitiveSettingKey(key) {
 			return errors.New("敏感设置必须放入 secrets 命令")
 		}
@@ -479,13 +586,53 @@ func (s *Service) validateValues(values map[string]string) error {
 			return err
 		}
 	}
+	// tempProtocolErr 表示在指定协议为 anthropic 时采样温度超限。
+	if tempProtocolErr := validateAITemperatureForProtocol(values["ai_api_protocol"], values["ai_temperature"]); tempProtocolErr != nil {
+		return tempProtocolErr
+	}
 	return nil
 }
 
 // validateSystemValue 校验具有运行时语义的普通系统设置，避免非法值落库或切换策略。
 func validateSystemValue(key, value string) error {
-	if key == "outbound_http_public_only" && !strings.EqualFold(strings.TrimSpace(value), "true") && !strings.EqualFold(strings.TrimSpace(value), "false") {
-		return errors.New("outbound_http_public_only 必须是布尔值")
+	// trimmed 是去除首尾空白后的待校验值。
+	trimmed := strings.TrimSpace(value)
+	switch key {
+	case "outbound_http_public_only":
+		if !strings.EqualFold(trimmed, "true") && !strings.EqualFold(trimmed, "false") {
+			return errors.New("outbound_http_public_only 必须是布尔值")
+		}
+	case "ai_temperature":
+		if trimmed == "" {
+			return nil
+		}
+		// parsed、parseErr 保存解析后的采样温度数值与格式错误。
+		parsed, parseErr := strconv.ParseFloat(trimmed, 64)
+		if parseErr != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) || parsed < 0 || parsed > 2 {
+			return errors.New("ai_temperature 必须是 0 到 2 之间的数字")
+		}
+	case "ai_disable_thinking":
+		if trimmed != "" && !strings.EqualFold(trimmed, "true") && !strings.EqualFold(trimmed, "false") {
+			return errors.New("ai_disable_thinking 必须是布尔值")
+		}
+	}
+	return nil
+}
+
+// validateAITemperatureForProtocol 在已知协议为 anthropic 时校验采样温度不超过 1。
+func validateAITemperatureForProtocol(protocol, rawTemperature string) error {
+	if strings.ToLower(strings.TrimSpace(protocol)) != "anthropic" {
+		return nil
+	}
+	// trimmed 是去除首尾空白后的采样温度文本。
+	trimmed := strings.TrimSpace(rawTemperature)
+	if trimmed == "" {
+		return nil
+	}
+	// parsed、parseErr 保存解析后的采样温度数值与格式错误。
+	parsed, parseErr := strconv.ParseFloat(trimmed, 64)
+	if parseErr == nil && parsed > 1 {
+		return errors.New("ai_temperature 在 Anthropic 协议下必须在 0 到 1 之间")
 	}
 	return nil
 }

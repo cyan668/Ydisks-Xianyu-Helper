@@ -56,6 +56,8 @@ export const useRulesData = (options: RulesDataOptions): RulesDataResult => {
   const automationRulesRequest = useRef(0);
   // replyRulesRequest 保存关键词规则请求的最新代次。
   const replyRulesRequest = useRef(0);
+  // initialAccountApplied 标记是否已完成首次默认账号回填，避免后续刷新覆盖用户选择的“全部账号”。
+  const initialAccountApplied = useRef(false);
 
   // automationTotal 保存服务端返回的自动化规则总数。
   const [automationTotal, setAutomationTotal] = useState(0);
@@ -84,13 +86,35 @@ export const useRulesData = (options: RulesDataOptions): RulesDataResult => {
     setItems(itemList);
     setDefaultReplies(defaultReplyMap);
     setDeliveryTemplates(deliveryTemplateList);
-    options.setSelectedAccountId(
-      // 账号选择器保留用户已有选择，否则回填首个账号。
-      current => current || accountList[0]?.id || '',
-    );
+    if (!initialAccountApplied.current && accountList.length > 0) {
+      // 仅首次拿到非空账号列表时回填默认账号；之后尊重用户选择（包括“全部账号”空串）。
+      initialAccountApplied.current = true;
+      options.setSelectedAccountId(
+        // 账号选择器保留已有选择，否则回填首个账号。
+        current => current || accountList[0].id,
+      );
+    } else if (initialAccountApplied.current) {
+      options.setSelectedAccountId(
+        // 已选账号被删除后回退为全部账号，避免保留失效标识。
+        current => (current && !accountList.some(/* account 是当前比较的账号摘要。 */ account => account.id === current) ? '' : current),
+      );
+    }
     },
     [options.setSelectedAccountId],
   );
+
+  // cardsRequest 保存卡密单独刷新的最新代次，防止较早的刷新结果覆盖较新的结果。
+  const cardsRequest = useRef(0);
+  // reloadCards 只重读卡密参考数据；每次调用恰好一次本地请求，被更新的刷新取代时返回 null。
+  const reloadCards = useCallback(/* 刷新卡密并丢弃过期响应。 */ async (): Promise<Card[] | null> => {
+    // requestID 标记本次刷新。
+    const requestID = ++cardsRequest.current;
+    // cardList 是最新的卡密列表。
+    const cardList = await getCards();
+    if (requestID !== cardsRequest.current) return null;
+    setCards(cardList);
+    return cardList;
+  }, []);
 
   // loadAutomationRules 加载自动化规则和异常，并丢弃过期列表响应。
   const loadAutomationRules = useCallback(
@@ -204,6 +228,7 @@ export const useRulesData = (options: RulesDataOptions): RulesDataResult => {
     setLoading,
     setAutomationRules,
     setCards,
+    reloadCards,
     setItems,
     loadReferenceData,
     loadAutomationRules,

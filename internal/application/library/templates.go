@@ -11,6 +11,8 @@ import (
 )
 
 const (
+	// maxTemplateItemGroupIDRunes 是模板绑定分组标识的长度上限，与分组主键列宽一致。
+	maxTemplateItemGroupIDRunes = 64
 	// maxTemplateImages 是商品主图数量上限，与批量发布一致。
 	maxTemplateImages = 9
 	// maxTemplateNameRunes 是模板名称长度上限。
@@ -59,6 +61,9 @@ type Template struct {
 	Specs *TemplateSpecs
 	// Automation 是发布后的自动发货等自动化配置。
 	Automation itemapp.BatchPreviewAutomation
+	// ItemGroupID 是发布成功后把新商品写入的商品分组标识，空串表示不分组。
+	// 保存时只校验格式并存标识；发布预检时校验分组存在且属于当前用户，否则该行报错且不发布。
+	ItemGroupID string
 	// CreatedAt 是创建时间文本。
 	CreatedAt string
 	// UpdatedAt 是最近更新时间文本。
@@ -181,6 +186,10 @@ func (s *TemplateService) DeleteTemplate(ctx context.Context, userID, id int64) 
 // normalize 清理文本、推导多规格的价格与库存，并执行全部业务校验。
 func (s *TemplateService) normalize(ctx context.Context, input Template) (Template, error) {
 	input.Name = strings.TrimSpace(input.Name)
+	input.ItemGroupID = strings.TrimSpace(input.ItemGroupID)
+	if utf8.RuneCountInString(input.ItemGroupID) > maxTemplateItemGroupIDRunes {
+		return Template{}, invalid("商品分组标识过长")
+	}
 	input.Title = strings.TrimSpace(input.Title)
 	input.Description = strings.TrimSpace(input.Description)
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > maxTemplateNameRunes {
@@ -199,6 +208,10 @@ func (s *TemplateService) normalize(ctx context.Context, input Template) (Templa
 	}
 	if input.OriginalPriceCents < 0 {
 		return Template{}, invalid("原价格式错误")
+	}
+	input.Category = trimCategory(input.Category)
+	if categoryIncomplete(input.Category) {
+		return Template{}, invalid("类目信息不完整，请重新通过关键词获取类目")
 	}
 	// err 保存 checkImages 调用的失败原因。
 	if err := s.checkImages(ctx, input); err != nil {
@@ -286,4 +299,18 @@ func minSKUPrice(specs *itemapp.BatchSpecs) int64 {
 		}
 	}
 	return lowest
+}
+
+// trimCategory 去除类目各字段的首尾空白，避免空白串被误判为已指定类目。
+func trimCategory(category itemapp.BatchPreviewCategory) itemapp.BatchPreviewCategory {
+	return itemapp.BatchPreviewCategory{CatID: strings.TrimSpace(category.CatID), CatName: strings.TrimSpace(category.CatName),
+		ChannelCatID: strings.TrimSpace(category.ChannelCatID), TBCatID: strings.TrimSpace(category.TBCatID)}
+}
+
+// categoryIncomplete 判断类目是否只填了一部分：发布接口要求类目 ID、名称和频道类目 ID 同时存在，
+// 全空表示沿用自动识别，不算不完整。与批量铺货表格行、商品管理发布使用同一条规则。
+func categoryIncomplete(category itemapp.BatchPreviewCategory) bool {
+	// anySet 表示是否填写了任一类目字段。
+	anySet := category.CatID != "" || category.CatName != "" || category.ChannelCatID != "" || category.TBCatID != ""
+	return anySet && (category.CatID == "" || category.CatName == "" || category.ChannelCatID == "")
 }

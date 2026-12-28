@@ -146,6 +146,8 @@ func summarizeAction(action db.AutomationAction, result actionExecutionResult) s
 		return fmt.Sprintf("发送发货模板「%s」（%d 条消息）", action.DeliveryTemplateName, len(action.TemplateMessages))
 	case ActionSendText:
 		return "发送文本消息"
+	case ActionSendReviewCopy:
+		return "发送好评文案"
 	case ActionConfirmShipment:
 		return "确认发货"
 	case ActionAdjustPrice:
@@ -166,6 +168,8 @@ func (s *Scheduler) pruneAuditEvents(ctx context.Context) {
 		return
 	}
 	s.auditPrunedAt.Store(now.Unix())
+	// 买家每日占位与审计事件共用清理周期。
+	s.pruneBuyerDailyClaims(ctx)
 	// removed、pruneErr 保存本次删除的记录数及错误。
 	removed, pruneErr := s.center.store.Automation.PruneAuditEvents(ctx, now.Add(-auditRetention).Unix())
 	if pruneErr != nil {

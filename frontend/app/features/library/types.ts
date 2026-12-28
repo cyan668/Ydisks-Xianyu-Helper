@@ -167,6 +167,8 @@ export interface ProductTemplate {
   skus: LibrarySku[];
   /** automation 是发布后自动化。 */
   automation: LibraryAutomation;
+  /** itemGroupId 是发布成功后把新商品写入的商品分组标识，空串表示不分组。 */
+  itemGroupId: string;
   /** updatedAt 是最近更新时间。 */
   updatedAt: string;
 }
@@ -201,6 +203,16 @@ export interface LibraryAccountOption {
   label: string;
 }
 
+/** LibraryItemGroupOption 是模板可绑定的商品分组选项，分组不归属单个账号。 */
+export interface LibraryItemGroupOption {
+  /** id 是分组标识。 */
+  id: string;
+  /** name 是分组展示名称。 */
+  name: string;
+  /** enabled 表示该分组是否启用 Agent 回复。 */
+  enabled: boolean;
+}
+
 /** LibraryPublishPreviewRow 是发布预检中的一行。 */
 export interface LibraryPublishPreviewRow {
   /** rowNo 是行号。 */
@@ -233,17 +245,61 @@ export interface LibraryPublishPreview {
   rows: LibraryPublishPreviewRow[];
 }
 
-/** LibraryPublishLocation 是发布使用的发货地。 */
+/** LibraryPublishLocation 是发布使用的完整发货地（与商品管理发布一致，含行政区划、坐标与 POI），字段沿用平台传输命名。 */
 export interface LibraryPublishLocation {
-  /** province 是省。 */
-  province: string;
-  /** city 是市。 */
-  city: string;
   /** area 是区县。 */
   area: string;
-  /** divisionId 是行政区划标识。 */
-  divisionId: string;
+  /** city 是市。 */
+  city: string;
+  /** division_id 是行政区划标识。 */
+  division_id: string;
+  /** longitude 是经度。 */
+  longitude: number;
+  /** latitude 是纬度。 */
+  latitude: number;
+  /** poi_id 是高德兴趣点标识。 */
+  poi_id: string;
+  /** poi_name 是高德兴趣点名称。 */
+  poi_name: string;
+  /** province 是省。 */
+  province: string;
 }
+
+/** LibraryLocationFieldProps 是发货地选择字段的属性，应用壳把商品管理的定位/手动选点实现注入资源库。 */
+export interface LibraryLocationFieldProps {
+  /** value 是当前发货地，空表示不指定。 */
+  value: LibraryPublishLocation | null;
+  /** onChange 回传新的完整发货地或 null。 */
+  onChange: (location: LibraryPublishLocation | null) => void;
+}
+
+/** LibraryLocationFieldComponent 是应用壳注入的发货地选择组件类型。 */
+export type LibraryLocationFieldComponent = ComponentType<LibraryLocationFieldProps>;
+
+/** LibraryCategoryValue 是类目选择字段使用的类目，字段沿用平台传输命名。 */
+export interface LibraryCategoryValue {
+  /** cat_id 是类目标识。 */
+  cat_id: string;
+  /** cat_name 是类目名称。 */
+  cat_name: string;
+  /** channel_cat_id 是频道类目标识。 */
+  channel_cat_id?: string;
+  /** tb_cat_id 是淘宝类目标识。 */
+  tb_cat_id?: string;
+}
+
+/** LibraryCategoryFieldProps 是类目选择字段的属性，应用壳把商品管理的类目推荐实现注入资源库。 */
+export interface LibraryCategoryFieldProps {
+  /** cookieId 是用于调用平台类目推荐的账号。 */
+  cookieId: string;
+  /** value 是当前类目，空表示发布时自动识别。 */
+  value: LibraryCategoryValue | null;
+  /** onChange 回传完整类目或 null。 */
+  onChange: (category: LibraryCategoryValue | null) => void;
+}
+
+/** LibraryCategoryFieldComponent 是应用壳注入的类目选择组件类型。 */
+export type LibraryCategoryFieldComponent = ComponentType<LibraryCategoryFieldProps>;
 
 /** LibraryImagePickerProps 是图片选择器组件的属性，应用壳把它注入到商品发布页。 */
 export interface LibraryImagePickerProps {
@@ -259,3 +315,76 @@ export interface LibraryImagePickerProps {
 
 /** LibraryImagePickerComponent 是应用壳注入商品页的图片选择器组件类型。 */
 export type LibraryImagePickerComponent = ComponentType<LibraryImagePickerProps>;
+
+/** LibraryImportPreviewRow 是 Excel 导入预检中的一行。 */
+export interface LibraryImportPreviewRow {
+  /** rowNo 是表格行号（表头后第一行为 2）。 */
+  rowNo: number;
+  /** valid 表示该行能否导入。 */
+  valid: boolean;
+  /** name 是将要创建的模板名称。 */
+  name: string;
+  /** title 是商品标题。 */
+  title: string;
+  /** price 是售价文本。 */
+  price: string;
+  /** imageCount 是图片数量。 */
+  imageCount: number;
+  /** remoteImageCount 是需要下载的网址图片数量。 */
+  remoteImageCount: number;
+  /** errors 是阻止导入的问题。 */
+  errors: string[];
+  /** warnings 是不阻止导入的提示，例如标题重复。 */
+  warnings: string[];
+}
+
+/** LibraryImportPreview 是 Excel 导入预检结果；importId 为空表示没有可导入的行。 */
+export interface LibraryImportPreview {
+  /** importId 是服务端暂存的导入任务标识。 */
+  importId: string;
+  /** total 是数据行数。 */
+  total: number;
+  /** valid 是可导入行数。 */
+  valid: number;
+  /** invalid 是不可导入行数。 */
+  invalid: number;
+  /** remoteImages 是需要下载的网址图片总数。 */
+  remoteImages: number;
+  /** rows 是逐行结果。 */
+  rows: LibraryImportPreviewRow[];
+}
+
+/** LibraryImportRowStatus 是导入行状态：预检未通过、待导入、已创建、导入失败。 */
+export type LibraryImportRowStatus = 'invalid' | 'pending' | 'created' | 'failed';
+
+/** LibraryImportProgressRow 是导入进度中的一行。 */
+export interface LibraryImportProgressRow {
+  /** rowNo 是表格行号。 */
+  rowNo: number;
+  /** status 是行状态。 */
+  status: LibraryImportRowStatus;
+  /** templateId 是已创建模板主键，未创建时为 0。 */
+  templateId: number;
+  /** errors 是预检或导入失败原因。 */
+  errors: string[];
+}
+
+/** LibraryImportProgress 是一次分段提交后的导入进度。 */
+export interface LibraryImportProgress {
+  /** importId 是导入任务标识。 */
+  importId: string;
+  /** done 表示已没有待导入的行。 */
+  done: boolean;
+  /** created 是已创建模板的行数。 */
+  created: number;
+  /** failed 是导入时失败的行数。 */
+  failed: number;
+  /** pending 是尚未导入的行数。 */
+  pending: number;
+  /** invalid 是预检未通过的行数。 */
+  invalid: number;
+  /** createdTemplateIds 是至今创建的全部模板主键。 */
+  createdTemplateIds: number[];
+  /** rows 是逐行进度。 */
+  rows: LibraryImportProgressRow[];
+}

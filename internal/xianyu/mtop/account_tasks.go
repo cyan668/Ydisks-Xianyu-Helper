@@ -20,6 +20,8 @@ const (
 	PendingRateListAPI  = "https://h5api.m.goofish.com/h5/mtop.taobao.idle.merchant.rate.list/1.0/"
 	PolishItemAPI       = "https://h5api.m.goofish.com/h5/mtop.taobao.idle.item.polish/2.0/"
 	PolishItemBackupAPI = "https://h5api.m.goofish.com/h5/mtop.idle.item.polish/1.0/"
+	// RequireFlowerAPI 是卖家向买家索要小红花（求花）的端点；平台会在买家会话中推送一张求花卡片。
+	RequireFlowerAPI = "https://h5api.m.goofish.com/h5/mtop.taobao.idlemessage.red.flower/1.0/"
 )
 
 // PendingRateOrder 用于本次流程后续判断的PendingRate订单
@@ -101,6 +103,34 @@ func (c *ClientImpl) RateBuyer(ctx context.Context, cookiesStr, tradeID, feedbac
 	return &AccountTaskResult{Success: true, Message: firstRet(decoded.Ret), UpdatedCookies: updated}, nil
 }
 
+// RequireFlower 为买家已确认收货的订单 tradeID 向买家索要小红花；平台会给买家发送一张求花卡片，因此调用方必须保证同一订单只成功调用一次。
+// cookiesStr 是账号当前扁平 Cookie；ctx 携带账号级节流与 Cookie 会话。返回值的 UpdatedCookies 是响应轮换后的最新 Cookie。
+// 平台业务拒绝（例如订单状态尚未同步、不可求花或已求过）以统一 MTOP 错误返回，调用方可用 IsRequireFlowerRejectedErr 识别。
+func (c *ClientImpl) RequireFlower(ctx context.Context, cookiesStr, tradeID string) (*AccountTaskResult, error) {
+	tradeID = strings.TrimSpace(tradeID)
+	if tradeID == "" {
+		return nil, fmt.Errorf("订单号不能为空")
+	}
+	// decoded、updated、err 分别保存平台求花响应、响应轮换后的 Cookie 和调用错误。
+	decoded, updated, err := c.accountTaskRequest(ctx, cookiesStr, firstNonEmptyURL(c.RequireFlowerURL, RequireFlowerAPI),
+		"mtop.taobao.idlemessage.red.flower", "1.0", map[string]any{"orderId": tradeID}, "https://www.goofish.com/")
+	if err != nil {
+		return nil, err
+	}
+	return &AccountTaskResult{Success: true, Message: firstRet(decoded.Ret), UpdatedCookies: updated}, nil
+}
+
+// IsRequireFlowerRejectedErr 判断求花接口错误是否属于平台普通业务拒绝（订单状态尚未同步、不可求花、已求过等）。
+// 业务拒绝不会向买家发出卡片，但可能是暂时的，调用方应以较长退避有限次重试；会话、Token、风控和网络错误不属于此类。
+func IsRequireFlowerRejectedErr(err error) bool {
+	if err == nil || IsSessionExpiredErr(err) || IsRiskVerificationErr(err) || IsMTopTokenExpiredErr(err) {
+		return false
+	}
+	// kind、classified 保存统一 MTOP 错误分类及其是否已分类。
+	kind, classified := MTopErrorKindOf(err)
+	return classified && kind == MTopErrorBusiness
+}
+
 // rateBizRejected 判断评价接口错误是否同时包含平台业务错误码 FAIL_BIZ_BAD_REQUEST 与任一给定原因文案。
 // 优先读取结构化 MTopResponseError.Ret，避免依赖展示文本；同时兼容测试替身或历史调用方只返回错误文本的场景，
 // 且无论哪种来源都必须同时出现错误码和原因，只有原因文案不算命中。
@@ -162,7 +192,8 @@ func (c *ClientImpl) PolishItem(ctx context.Context, cookiesStr, itemID string) 
 	if duplicatePolishError(err) {
 		return &AccountTaskResult{Success: true, Message: "商品今天已经擦亮", UpdatedCookies: updated}, nil
 	}
-	if IsSessionExpiredErr(err) || IsRiskVerificationErr(err) {
+	// 会话失效、风控验证或签名 Token 重试耗尽都与具体接口无关，备用接口必然同样失败，再请求只会加重平台压力。
+	if IsSessionExpiredErr(err) || IsRiskVerificationErr(err) || IsMTopTokenExpiredErr(err) {
 		return nil, err
 	}
 	// primaryErr 用于本次流程后续判断的primaryErr
@@ -181,6 +212,28 @@ func (c *ClientImpl) PolishItem(ctx context.Context, cookiesStr, itemID string) 
 		return &AccountTaskResult{Success: true, Message: "商品今天已经擦亮", UpdatedCookies: backupUpdated}, nil
 	}
 	return nil, fmt.Errorf("擦亮主接口失败: %v；备用接口失败: %w", primaryErr, backupErr)
+}
+
+// DownShelfItem 将当前账号名下的指定商品从闲鱼在售状态下架，不执行删除操作。
+func (c *ClientImpl) DownShelfItem(ctx context.Context, cookiesStr, itemID string) (*AccountTaskResult, error) {
+	itemID = strings.TrimSpace(itemID)
+	if itemID == "" {
+		return nil, fmt.Errorf("商品 ID 不能为空")
+	}
+	// referer 是下架请求对应的商品详情页来源，用于匹配 PC 卖家态页面请求。
+	referer := "https://www.goofish.com/item?id=" + url.QueryEscape(itemID)
+	// decoded、updated、err 保存平台下架响应、会话 Cookie 更新和调用错误。
+	decoded, updated, err := c.accountTaskRequest(ctx, cookiesStr, firstNonEmptyURL(c.DownShelfItemURL, DownShelfItemAPI),
+		"mtop.taobao.idle.item.downshelf", "2.0", map[string]any{"itemId": itemID}, referer)
+	if err != nil {
+		return nil, err
+	}
+	// success 必须由平台响应 data.success 明确确认为 true；仅有 MTOP ret 成功不等于商品已下架。
+	success, ok := decoded.Data["success"].(bool)
+	if !ok || !success {
+		return nil, fmt.Errorf("闲鱼商品下架响应未明确确认成功")
+	}
+	return &AccountTaskResult{Success: true, Message: firstRet(decoded.Ret), UpdatedCookies: updated}, nil
 }
 
 // duplicatePolishError 封装duplicatePolish错误业务协调。
@@ -311,6 +364,11 @@ func (c *ClientImpl) accountTaskRequestOnce(ctx context.Context, cookiesStr, end
 		query.Set("spm_cnt", "a21ybx.item.0.0")
 		query.Set("spm_pre", "a21ybx.personal.feeds.1.42f86ac21eZ9zd")
 		query.Set("log_id", "42f86ac21eZ9zd")
+	}
+	if api == "mtop.taobao.idle.item.downshelf" {
+		query.Set("spm_cnt", "a21ybx.item.0.0")
+		query.Set("spm_pre", "a21ybx.item.0.0")
+		query.Set("log_id", "xianyu_item_downshelf")
 	}
 	// req、err 用于本次流程后续判断的req、err
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+"?"+query.Encode(),

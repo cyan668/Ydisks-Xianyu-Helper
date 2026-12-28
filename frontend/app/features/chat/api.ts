@@ -126,6 +126,7 @@ export const getChatQuickReplies = async (accountId: string, options?: RequestCo
     id: reply.id,
     account_id: reply.account_id,
     content: reply.content,
+    library_image_id: reply.library_image_id ?? 0,
     created_at: reply.created_at,
   }));
 };
@@ -137,7 +138,17 @@ export const createChatQuickReply = async (accountId: string, content: string, o
     body: { account_id: accountId, content },
     signal,
   }), options);
-  return { id: response.id, account_id: response.account_id, content: response.content, created_at: response.created_at };
+  return { id: response.id, account_id: response.account_id, content: response.content, library_image_id: response.library_image_id ?? 0, created_at: response.created_at };
+};
+
+/** 为当前账号新增图片快捷回复；图片来自当前用户图片库，发送时由服务端读取字节。 */
+export const createChatImageQuickReply = async (accountId: string, libraryImageId: number, options?: RequestControlOptions): Promise<ChatQuickReply> => {
+  // response 保存创建接口返回的快捷回复 DTO，转换后不向组件暴露生成类型。
+  const response = await runContractRequest(/* signal 是本次新增图片快捷回复请求的超时与取消控制信号。 */ signal => contractClient.POST('/api/v1/chat/quick-replies', {
+    body: { account_id: accountId, library_image_id: libraryImageId },
+    signal,
+  }), options);
+  return { id: response.id, account_id: response.account_id, content: response.content, library_image_id: response.library_image_id ?? 0, created_at: response.created_at };
 };
 
 /** 删除当前账号下指定的人工快捷回复。 */
@@ -203,6 +214,13 @@ export const sendChatImage = async (input: {
   }), { timeoutMs: 120_000, ...options });
 };
 
+// sendChatLibraryImage 发送当前用户图片库中的图片；字节由服务端读取并复用手动上传相同的上传与宽高链路。
+export const sendChatLibraryImage = async (input: {
+  /** account_id 表示账号标识。 */ account_id: string; /** chat_id 表示聊天标识。 */ chat_id: string; /** peer_user_id 表示会话对端标识。 */ peer_user_id: string; /** library_image_id 表示图片库图片主键。 */ library_image_id: number;
+  /** peer_name 表示会话对端名称。 */ peer_name?: string; /** peer_avatar_url 表示会话对端头像地址。 */ peer_avatar_url?: string; /** item_id 表示商品标识。 */ item_id?: string; /** item_title 表示商品标题。 */ item_title?: string;
+}, options?: RequestControlOptions): Promise<{/** message 表示消息数据。 */ message: ChatMessage}> =>
+	runContractRequest(/* signal 是本次图库图片发送请求的超时与取消控制信号。 */ signal => contractClient.POST('/api/v1/chat/library-images', { body: input, signal }), { timeoutMs: 120_000, ...options });
+
 /** 查询当前个人会话中对方或当前账号的在售商品。 */
 export const getChatItems = async (accountId: string, chatId: string, role: 'peer' | 'self', query: string, page: number, options?: RequestControlOptions): Promise<ChatItemPage> => {
 	// response 是 OpenAPI 契约客户端返回的商品分页 DTO。
@@ -233,3 +251,9 @@ export const markChatRead = async (accountId: string, chatId: string, messageIDs
 
 /** officialChatBlacklist 对明确会话执行一次官方查询/拉黑/解除，不遍历其他会话。 */
 export const officialChatBlacklist = (accountID: string, chatID: string, action: 'query' | 'add' | 'remove', options?: RequestControlOptions) => runContractRequest(/* signal 使切换会话后的结果失效，不自动重试平台操作。 */ signal => contractClient.POST('/api/v1/chat/{cookie_id}/{chat_id}/official-blacklist', { params: { path: { cookie_id: accountID, chat_id: chatID } }, body: { action }, signal }), options);
+
+/** getConversationReplyPause 只读本地接管状态，不请求平台或自动刷新联系人。 */
+export const getConversationReplyPause = (accountID: string, chatID: string, options?: RequestControlOptions) => runContractRequest(/* signal 取消旧会话本地读取。 */ signal => contractClient.GET('/api/v1/chat/reply-pause', { params: { query: { account_id: accountID, chat_id: chatID } }, signal }), options);
+
+/** resumeConversationReply 用已显示的状态版本恢复，冲突时须重新查询。 */
+export const resumeConversationReply = (accountID: string, chatID: string, expected: number, options?: RequestControlOptions) => runContractRequest(/* signal 只取消反馈，服务端仍比较当前版本。 */ signal => contractClient.POST('/api/v1/chat/reply-pause/resume', { body: { account_id: accountID, chat_id: chatID, expected_version: expected }, signal }), options);

@@ -10,41 +10,13 @@ import (
 	accountapp "xianyu-go/internal/application/account"
 	"xianyu-go/internal/automation"
 	"xianyu-go/internal/browser"
-	"xianyu-go/internal/chat"
 	"xianyu-go/internal/db"
 	"xianyu-go/internal/engine"
 	"xianyu-go/internal/logsafe"
 	"xianyu-go/internal/renewal"
 	"xianyu-go/internal/xianyu/cookierefresh"
 	"xianyu-go/internal/xianyu/mtop"
-	"xianyu-go/internal/xianyu/protocol"
 )
-
-// HandleChatMessage 将已解码的入站聊天消息转交给自动化与通知协作链，返回任一业务处理错误。
-func (a *Adapter) HandleChatMessage(ctx context.Context, message engine.ChatMessage) error {
-	if a.chat == nil {
-		return nil
-	}
-	// Xianyu echoes messages sent by this account back over the same WS. Those
-	// sends are already captured by HandleOutgoingChatMessage; recording the
-	// echo as incoming would put our own bubble on the buyer side and duplicate it.
-	// selfID 保存当前账号从 Cookie 解析出的平台用户标识，用于过滤同账号 WebSocket 回显。
-	if selfID := protocol.TransCookies(message.CookieStr)["unb"]; selfID != "" &&
-		strings.TrimSuffix(strings.TrimSpace(message.SenderUserID), "@goofish") == strings.TrimSuffix(strings.TrimSpace(selfID), "@goofish") {
-		a.logger.Debug("忽略账号自身发送的聊天回显", "account", message.AccountID, "chat_id", message.ChatID, "sender_id", message.SenderUserID)
-		return nil
-	}
-	// stored、inserted、err 保存落库消息、是否首次插入及持久化错误。
-	stored, inserted, err := a.chat.RecordIncoming(ctx, chat.Incoming{
-		AccountID: message.AccountID, AccountUserID: protocol.TransCookies(message.CookieStr)["unb"], ChatID: message.ChatID, BuyerID: message.SenderUserID,
-		BuyerName: message.SenderName, Text: message.Text, MessageID: message.MessageID, ItemID: message.ItemID, ObservedAt: message.ObservedAt, Raw: message.Raw,
-	})
-	if stored != nil {
-		a.logger.Debug("实时聊天消息已入库", "account", message.AccountID, "chat_id", message.ChatID,
-			"message_key", stored.MessageKey, "message_type", stored.MessageType, "inserted", inserted)
-	}
-	return err
-}
 
 // ChatSessionRole 返回消息所属会话和商品的本地角色结论，不读取账号凭证明文。
 func (a *Adapter) ChatSessionRole(ctx context.Context, accountID, chatID, itemID string) (db.ChatSession, error) {
@@ -330,9 +302,18 @@ func (a *Adapter) HandleSystemEvent(ctx context.Context, task automation.Task) e
 	if a.automation == nil {
 		return nil
 	}
-	// 入口日志只表示收到平台卡片，不代表已经匹配规则或执行动作；统一使用 DEBUG 避免半成品和重复推送污染业务 INFO 日志。
-	a.logger.Debug("收到系统自动化事件", "account", task.AccountID, "trigger", task.TriggerType, "order_id", task.OrderID)
-	return a.automation.HandleTask(ctx, task)
+	// 入口日志只表示收到平台卡片，不代表已经匹配规则或执行动作；一般使用 DEBUG 避免半成品和重复推送污染业务 INFO 日志。
+	// 买家评价卡片低频且漏收时无从补救，使用 INFO 让默认日志级别也能区分“收到了评价卡片”与“完全没收到”。
+	if task.TriggerType == automation.TriggerBuyerReviewed {
+		contentType, keyShape := automation.ReviewEventShape(task) // contentType、keyShape 是卡片类型和脱敏业务键形状。
+		a.logger.Info("收到买家评价系统事件", "account", task.AccountID, "trigger", task.TriggerType, "order_id", task.OrderID, "content_type", contentType, "update_key_shape", keyShape, "order_role", task.OrderRole)
+	} else {
+		a.logger.Debug("收到系统自动化事件", "account", task.AccountID, "trigger", task.TriggerType, "order_id", task.OrderID)
+	}
+	// err 保存自动化中心处理结果；自动上架在其后执行，不改变也不延迟自动发货的判定。
+	err := a.automation.HandleTask(ctx, task)
+	a.relistAfterPaid(ctx, task)
+	return err
 }
 
 // FetchOrderDetail 实现 automation.OrderDetailFetcher。只在本地订单缺少关键字段时
@@ -385,6 +366,7 @@ func (a *Adapter) fetchOrderDetailAttempt(ctx context.Context, cookieID, orderID
 	cookieStr := platformData.Value
 	// requestCtx 用于本次流程后续判断的请求Ctx
 	var requestCtx context.Context
+	ctx = mtop.WithAccountScope(ctx, cookieID) // 声明出站账号作用域，使该请求按账号绑定的代理出站
 	// cookieSession 用于本次流程后续判断的登录凭证会话
 	var cookieSession *mtop.CookieSession
 	if // snapshot、complete 用于本次流程后续判断的snapshot、complete
@@ -685,6 +667,7 @@ func (a *Adapter) tryProtocolCredentialRenew(ctx context.Context, d *db.CookiePl
 	if d == nil {
 		return false, nil
 	}
+	ctx = mtop.WithAccountScope(ctx, d.ID) // 声明出站账号作用域，使该请求按账号绑定的代理出站
 	// current 用于本次流程后续判断的current
 	current := d.Value
 	// api 用于本次流程后续判断的api

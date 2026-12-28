@@ -10,7 +10,7 @@ Chat supports:
 
 - Contact, avatar, nickname, user ID, product summary, and unread count; conversations are ordered by the last Xianyu message.
 - Local cache is read first when opening a conversation, then the Xianyu history API fills missing messages. Older messages and more historical contacts can be loaded at the bottom.
-- Text, Xianyu text emojis, and image sending. Video sending from the management console is not supported, so no video button is shown.
+- Text, Xianyu text emojis, and image sending (paste, choose a local file, or pick from the image library); received voice messages can be played in the window. Video sending from the management console is not supported, so no video button is shown.
 - Sender labels for the other party and the account owner, with corresponding avatars. Conversations and live messages are isolated between accounts.
 - Real-time events through `/api/v1/chat/ws`. After refresh or reconnect, history API data and the local database remain authoritative; the UI does not rely only on messages received while a WebSocket was open.
 
@@ -19,7 +19,9 @@ Chat supports:
 - **Send item**: pick an item card (switch between the buyer's items and your account's items, with search) and send it straight into the chat.
 - **Message status**: your messages show sending, failed (with retry), sent-unread and read by the other side.
 - **Delete conversation**: clears the chat messages with that buyer from this machine and hides the conversation. Orders, automation and AI memory are untouched, and the conversation reappears when the buyer writes again.
-- The search box finds users, items or message text; paste or choose images to send (up to 10 MB).
+- The search box ("搜索用户、商品或消息") finds users, items or message text, and a toggle switches between all conversations and unread only; paste or choose images to send (up to 10 MB).
+- During contact refresh, conversations whose pair does not include this account’s platform user ID are not written to this shop, and any existing same-`chat_id` dirty row under this shop is soft-hidden (so another managed shop’s customer threads are not imported into the current tab).
+- Live messages and history pulls block the dirty pattern where a shop rewrites a sibling’s customer thread as “peer = sibling shop”. Normal customer chats on the owning shop, and mutual buy/sell (peer is the other managed shop), are unaffected.
 
 ### Official-message recognition
 
@@ -40,12 +42,22 @@ If a nickname or avatar is missing, click refresh in the conversation list. The 
 
 Go to Account Management → Automatic Reviews and Daily Refresh. This is an account-level switch, not separate copy per buyer:
 
-1. Enable Automatic Reviews.
-2. Enter one uniform positive-review message, up to 500 characters.
+1. Enable Automatic Reviews (the dialog is titled "账号自动任务").
+2. Enter one uniform positive-review message, up to 500 characters (the default text is "不错的买家，交易愉快"; it cannot be saved with an empty message while enabled). Save results appear above the Save button, the buttons stay disabled until the settings have loaded, and when daily polishing is off an empty run time is saved as `03:00`.
 3. After saving, the backend continuously scans pending-review orders.
 4. Each order is processed idempotently by transaction order ID; handled orders are not reviewed twice.
+5. Each scan (including "Review Now") reviews at most 10 orders per account, one platform request per order with background pacing; the rest wait for the next scan. Automatic reviews run in their own loop, so a long review backlog never delays review gifts, delayed card or template actions, or review requests.
 
-This is not a daily task. Use Review Now for a one-time scan or rely on the continuous scanner. It does not run when the account is disabled or paused.
+The dialog shows the latest scan time. This is not a daily task. Use Review Now for a one-time scan or rely on the continuous scanner. It does not run when the account is disabled or paused.
+
+## Automatic red-flower requests
+
+The same dialog has an "自动求小红花" (request red flowers) switch, off by default. When it is on, after the buyer confirms receipt the system sends the platform's "request a red flower" card to the buyer once per order:
+
+- Only orders whose receipt confirmation was recorded from the real-time message in the last 72 hours are processed, so turning the switch on does not message buyers of old orders.
+- Each order is successfully requested at most once. If the platform refuses (for example its order state has not caught up with the receipt yet, or a flower was already requested), no card reaches the buyer; the order is retried once after one hour and then left alone. If the outcome is uncertain (network timeout, unreadable response, platform system error), the card may already have been sent, so the order is not retried automatically.
+- Each scan handles at most 5 orders, one platform request per order with background pacing; the rest wait for the next scan. A platform security check, expired session or exhausted token stops the batch immediately, and scheduled scans for that account stay paused until its credentials change or you run the task manually.
+- "立即求花" (request now) runs one pass immediately. It does not run when the account is disabled or paused.
 
 ## Daily listing refresh
 
@@ -56,25 +68,44 @@ Daily Refresh is also account-level but differs from automatic reviews:
 - The default time is `03:00`; adjust it in `HH:mm` format.
 - The backend reads the product list and refreshes products one by one, currently up to 20 products per page and 20 pages.
 - Refresh Now triggers a manual run, but idempotency skips it when that account has already succeeded today.
-- The page shows the latest completion time, discovered count, successes, failures, and skips.
+- The page shows the last completion time, and after a manual run a summary of discovered items, successes, failures, and skips.
 
 Partial failures record their reasons and become retryable. Do not infer that every product succeeded from the button response; inspect the run result.
 
 ## Boundary with transaction automation
 
-Automatic Reviews/Daily Refresh handles account-level tasks. Automation handles order and chat triggers:
+Automatic Reviews/Red-flower Requests/Daily Refresh handles account-level tasks. Automation handles order and chat triggers:
 
 - paid delivery;
 - price change for unpaid orders;
 - review gifts;
-- review reminders;
-- keyword replies, default replies, and AI replies;
+- review reminders (see the next section);
+- item first replies, keyword replies, Agent replies, AI replies, and default replies;
 - delivery templates, which are limited to paid delivery and review gifts.
 
 Official system messages are for platform-event recognition only and should not be configured as ordinary buyer keyword triggers.
 
+## Review requests: writing the review for the buyer
+
+The "review request" rule is scanned once a minute. Each account sends at most 2 review requests per scan; orders that fall due together are spread over the following scans, so buyers never receive a burst of messages. When an unreviewed order is due, up to three messages are sent in order, with a random pause between them to mimic a human:
+
+1. **Lead-in** (customizable), for example "If you are happy with the product, please leave a review, thanks~".
+2. **Review copy**: a ready-made review the buyer can copy and paste. Pick one source:
+   - **Fixed templates:** a pool of up to 100 templates you can add, delete and reorder. With "random" on, one is picked at random each time; with it off, templates rotate in order by the rule's run count.
+   - **AI generated:** uses the global AI configuration from System Settings (endpoint, key, model), with a style (sincere / warm / concise), a character range (5–200) and optional extra instructions. The AI receives only the item title, never the buyer nickname, order number or amount.
+   - **Mixed:** picks AI or the template pool by the "AI ratio"; if the AI fails it falls back to the pool, so the pool needs at least one template.
+3. **Copy hint** (customizable), for example "I wrote the review for you, just copy the text above~".
+
+Each message can be enabled separately and at least one must be on. Enabling only the lead-in behaves exactly like earlier versions, so existing rules need no change. Consecutive messages wait a random "min–max seconds" (default 5–10, at most 600); the first message is sent as soon as the order is due.
+
+**Timing basis** is either "after shipment" (default) or "after the buyer confirms receipt", which uses the recorded confirmation time; orders not yet confirmed are not requested. The first-wait hours, repeat interval, maximum attempts and lookback window apply to both bases.
+
+The first-wait hours can be **0**, which sends on the next scan (about one minute) after the timing start. With "after shipment" and a lead-in such as "Your order has been delivered, please confirm receipt when convenient", this works as an automatic "please confirm receipt" reminder right after automatic delivery. It is an ordinary chat message, not the platform's own receipt-reminder button, and it still stops once the buyer reviews or the maximum number of reminders is reached.
+
+The review copy is decided before the first message of each run is sent. If the AI is unavailable or the pool is empty, nothing is sent: the run goes through the existing failure retry, and once retries are exhausted it moves to "manual intervention required" and sends that notification, so a buyer never receives half a set. The "review request" setting in bulk listing and resource-library templates is still a single text message.
+
 ## Quick replies and buyer notes
 
-- **Quick replies:** saved per account (up to 50). Click one in the chat side panel to send it through the normal reliable-send path; your unsent draft is kept. Add or delete them from the same panel (deleting asks for confirmation).
-- **Buyer notes:** when chatting with a confirmed buyer, the chat header shows the note (or "Add user note"). Click it to open a dialog to read and edit the full note. The entry is hidden when the other party is a seller.
-- **Unread alert:** a global unread indicator and browser-title flashing notify you of new messages; browser notifications play a sound by default, switchable under System Settings → Basic Settings.
+- **Quick replies:** saved per account (up to 50). Click one in the chat side panel to send it through the normal reliable-send path; your unsent draft is kept. Add text or image quick replies, or delete them, from the same panel (deleting asks for confirmation).
+- **Buyer notes:** when chatting with a confirmed buyer, the chat header shows the note (or "Add user note"). Click it to open a dialog to read and edit the full note (up to 2000 characters). The entry is hidden when the other party is a seller.
+- **Unread alert:** a global unread indicator and browser-title flashing notify you of new messages; browser notifications play a sound by default, switchable via "New-message browser notification sound" under System Settings → Basic Settings (this browser only).

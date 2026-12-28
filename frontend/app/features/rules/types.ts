@@ -1,4 +1,6 @@
 import type { ComponentType,Dispatch,ElementType,SetStateAction } from 'react';
+import type { CardCreateDialogComponent } from '../../../shared/ui/cardCreate';
+import type { LibraryImageChooserComponent } from '../../../shared/ui/imageSource';
 import type {
 AccountDetail,
   AutomationAction,
@@ -28,7 +30,7 @@ ShippingVariant
 } from './api';
 
 // RulesTab 表示规则页的交易、客服、黑名单与审计页签。
-export type RulesTab = 'automation' | 'reply' | 'default' | 'greeting' | 'blocks' | 'logs';
+export type RulesTab = 'automation' | 'reply' | 'default' | 'greeting' | 'agent' | 'fallback' | 'filters' | 'blocks' | 'protection' | 'logs';
 
 // RulesProps 描述规则页面从父级接收的联动参数。
 export interface RulesProps {
@@ -46,6 +48,30 @@ export interface RulesProps {
   // auditPanel 是应用壳按需注入的规则日志面板；缺省时“规则日志”页签只显示不可用提示。
   // 面板体积较大，由应用壳懒加载后注入，避免规则页分片超出体积预算。
   auditPanel?: ComponentType<AutomationAuditPanelProps>;
+  // itemGroupPanel 是应用壳按需注入的商品分组 Agent 配置区块；缺省时 Agent 页签不显示分组配置。
+  itemGroupPanel?: ComponentType;
+  // libraryImageChooser 是应用壳按需注入的图片库选择器；缺省时图片回复只能填写外链。
+  libraryImageChooser?: LibraryImageChooserComponent;
+  // cardCreateDialog 是应用壳按需注入的新建卡密弹窗；缺省时发货规格里不显示“新建卡密”入口。
+  cardCreateDialog?: CardCreateDialogComponent;
+  // greetingPanel、protectionPanel 按对应页签加载，避免低频回复配置扩大规则主分片。
+  greetingPanel?: ComponentType<RuleAccountPanelProps>;
+  protectionPanel?: ComponentType<RuleAccountPanelProps>;
+  // fallbackPanel、filtersPanel 按对应页签加载，隔离规则页主分片体积。
+  fallbackPanel?: ComponentType<RuleAccountPanelProps>;
+  // filtersPanel 是消息过滤页签的独立懒加载面板。
+  /** filtersPanel 仅在用户打开消息过滤页签时加载。 */
+  filtersPanel?: ComponentType<RuleAccountPanelProps>;
+}
+
+// RuleAccountPanelProps 是规则页新增独立面板共用的账号上下文最小结构。
+export interface RuleAccountPanelProps {
+  // accountID 是当前已选择账号；空值面板应提示选择账号且不发送配置写入。
+  accountID: string;
+  // items 是 Rules 主页面已加载的本地商品目录，仅商品兜底面板消费。
+  items?: Item[];
+  // libraryImageChooser 复用应用壳注入的图片选择器。
+  libraryImageChooser?: LibraryImageChooserComponent;
 }
 
 // AutomationAuditPanelProps 描述规则日志面板的外部输入；rules 页面只依赖该最小结构，不静态引用面板实现。
@@ -68,6 +94,8 @@ export interface DefaultReplyForm {
   reply_once: boolean;
   // reply_image_url 表示可选的默认图片地址。
   reply_image_url: string;
+  // reply_library_image_id 表示默认回复使用的图片库图片主键，0 表示未使用，与图片地址互斥。
+  reply_library_image_id: number;
 }
 
 // TriggerMeta 描述自动化触发类型在页面中的展示元数据。
@@ -140,7 +168,7 @@ export interface RulesDataOptions {
   automationPage: number;
   // automationPageSize 是当前自动化规则分页大小。
   automationPageSize: number;
-  // setSelectedAccountId 用于在参考数据加载后选择首个账号。
+  // setSelectedAccountId 仅在首次加载参考数据时回填首个账号，并在已选账号被删除时回退为全部账号。
   setSelectedAccountId: Dispatch<SetStateAction<string>>;
   // onAutomationPageChange 接收服务端修正后的有效页码。
   onAutomationPageChange?: (page: number) => void;
@@ -156,6 +184,8 @@ export interface RulesDataResult extends RulesDataSet {
   setAutomationRules: Dispatch<SetStateAction<ShippingRule[]>>;
   // setCards 用于外部跳转场景写入卡密参考数据。
   setCards: Dispatch<SetStateAction<Card[]>>;
+  // reloadCards 只重读卡密参考数据并返回最新列表；被更新的请求取代时返回 null，失败时抛出。
+  reloadCards: () => Promise<Card[] | null>;
   // setItems 用于外部跳转场景写入商品参考数据。
   setItems: Dispatch<SetStateAction<Item[]>>;
   // loadReferenceData 加载规则编辑器所需的共享参考数据。
