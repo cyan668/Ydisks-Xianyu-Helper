@@ -29,3 +29,8 @@ func (server *Server) qrLoginApplication() QRLoginPort {
 func (server *Server) accountRuntimeApplication() AccountRuntimePort {
 	return server.applicationServiceSet().accountRuntime
 }
+
+// accountProxiesApplication 返回账号代理用例；未装配时为 nil。
+func (server *Server) accountProxiesApplication() AccountProxiesPort {
+	return server.applicationServiceSet().accountProxies
+}

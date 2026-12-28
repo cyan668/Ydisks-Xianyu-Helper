@@ -87,6 +87,28 @@ describe('useChat', /* 当前回调处理聊天加载、分页、发送和实时
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
   });
 
+  test('已读上报失败时静默忽略，消息照常展示', /* 两处上报都必须自行接住拒绝。 */ async () => {
+    // catches 收集每次上报返回值上的 catch 调用监视；Vitest 会代为处理拒绝，只能直接断言调用方挂了 catch。
+    const catches: Array<ReturnType<typeof vi.spyOn>> = [];
+    markReadMock.mockImplementation(/* 返回失败的上报。 */ () => {
+      // rejected 是本次上报的失败结果。
+      const rejected = Promise.reject(new Error('Failed to fetch'));
+      catches.push(vi.spyOn(rejected, 'catch'));
+      return rejected;
+    });
+    // hook 是被测聊天 Hook。
+    const hook = renderHook(/* 创建聊天 Hook。 */ () => useChat());
+    await waitFor(/* 等待历史消息展示。 */ () => expect(hook.result.current.messages).toEqual([messageFixture]));
+    // callsBefore 是实时消息到达前的上报次数。
+    const callsBefore = catches.length;
+    expect(callsBefore).toBeGreaterThan(0);
+    await act(/* 发布一条实时入站消息，覆盖第二处上报。 */ async () => publishChatLiveMessage({ ...messageFixture, message_key: 'live-1' }));
+    expect(catches.length).toBeGreaterThan(callsBefore);
+    for (const /* caught 是单次上报的 catch 监视。 */ caught of catches) expect(caught).toHaveBeenCalled();
+    expect(hook.result.current.error).toBe('');
+    hook.unmount();
+  });
+
   test('加载账号、会话和消息后可以发送文字与图片', /* 当前回调验证聊天 Hook 成功加载和发送路径。 */ async () => {
     // hook 是聊天 Hook 的渲染结果。
     const hook = renderHook(
@@ -913,6 +935,28 @@ describe('useChat', /* 当前回调处理聊天加载、分页、发送和实时
 		);
 		expect(hook.result.current.activeSessions.map(/* session 是过期响应完成后新账号仍保留的会话。 */ session => session.chat_id)).toEqual(['chat-2']);
 		expect(hook.result.current.deleteError).toBe('');
+		hook.unmount();
+	});
+
+	test('切换账号时清空当前会话，不沿用上一账号同 chat_id 的会话', /* 当前回调验证切换后按新账号列表重新选择默认会话。 */ async () => {
+		// secondAccount 是切换后的目标账号。
+		const secondAccount: AccountDetail = { ...accountFixture, id: 'account-2', nickname: '第二账号' };
+		// ownSession 是第二账号排在首位的本店会话；dirtyCopy 是与第一账号同 chat_id 的串号副本。
+		const ownSession: ChatSession = { ...sessionFixture, account_id: 'account-2', chat_id: 'chat-2', peer_user_id: 'buyer-2', peer_name: '第二位买家' };
+		// dirtyCopy 与第一账号当前会话同 chat_id，切换后不应被继续选中。
+		const dirtyCopy: ChatSession = { ...sessionFixture, account_id: 'account-2' };
+		getDetailsMock.mockResolvedValue([accountFixture, secondAccount]);
+		getRuntimeMock.mockResolvedValue({
+			'account-1': { state: 'online', connected: true, failures: 0, updated_at: '2026-08-15T00:00:00Z' },
+			'account-2': { state: 'online', connected: true, failures: 0, updated_at: '2026-08-15T00:00:00Z' },
+		});
+		getSessionPageMock.mockImplementation(/* accountID 决定返回哪个账号的会话。 */ async accountID => ({ sessions: accountID === 'account-2' ? [ownSession, dirtyCopy] : [sessionFixture], has_more: false }));
+		// hook 是同时加载两个账号的聊天 Hook。
+		const hook = renderHook(/* 当前回调构造聊天 Hook。 */ () => useChat());
+		await waitFor(/* 当前回调等待第一账号的会话被选中。 */ () => expect(hook.result.current.activeChatID).toBe('chat-1'));
+		await act(/* 当前回调切换到第二账号。 */ () => hook.result.current.setActiveAccountID('account-2'));
+		await waitFor(/* 当前回调等待第二账号会话加载完成。 */ () => expect(hook.result.current.activeSessions.length).toBe(2));
+		await waitFor(/* 当前回调等待按新账号列表选中首个会话。 */ () => expect(hook.result.current.activeChatID).toBe('chat-2'));
 		hook.unmount();
 	});
 

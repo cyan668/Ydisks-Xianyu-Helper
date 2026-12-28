@@ -125,6 +125,17 @@ describe('useNotifications', /* 当前回调处理通知渠道、SMTP 和动作�
     expect(hook.result.current.toast).toEqual({ type: 'success', text: '已创建' });
   });
 
+  test.each(['bark', 'webhook', 'dingtalk', 'agent_event'] as const)('仅修改已有 %s 渠道的通知内容时省略配置', /* 从脱敏摘要打开后，无需重新输入凭据即可保存。 */ async type => {
+    // hook 提供通知编辑和保存入口。
+    const hook = renderHook(/* 创建普通用户通知 Hook。 */ () => useNotifications(false));
+    await waitFor(/* 等待渠道列表加载完成。 */ () => expect(hook.result.current.loading).toBe(false));
+    await act(/* 打开不含渠道配置的脱敏摘要。 */ async () => hook.result.current.openEdit({ ...channelFixture, type, config: {} }));
+    await act(/* 将订阅改为新消息。 */ async () => hook.result.current.setForm(/* current 保留渠道其余字段。 */ current => ({ ...current, event_types: ['chat_message_received'] })));
+    await act(/* 保存并刷新渠道。 */ async () => hook.result.current.handleSave());
+    expect(updateChannelMock).toHaveBeenCalledWith('channel-1', { name: '测试渠道', type, event_types: ['chat_message_received'], enabled: true }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(hook.result.current.toast).toEqual({ type: 'success', text: '已更新' });
+  });
+
   test('编辑渠道回显该渠道已绑定账号，并可整体替换', /* 当前回调验证编辑路径与账号管理读取同一份绑定。 */ async () => {
     // hook 是通知 Hook 的渲染结果。
     const hook = renderHook(/* 创建普通用户通知 Hook。 */ () => useNotifications(false));
@@ -398,6 +409,27 @@ describe('useNotifications', /* 当前回调处理通知渠道、SMTP 和动作�
       async () => { await firstRequest; },
     );
     expect(hook.result.current.channels).toEqual([channelFixture]);
+    hook.unmount();
+  });
+
+  test('缺少条件时不发请求并给出提示，修改后提示消失', /* 覆盖渠道与 SMTP 两处校验。 */ async () => {
+    // hook 是管理员通知 Hook。
+    const hook = renderHook(/* 创建 Hook。 */ () => useNotifications(true));
+    await waitFor(/* 等待 SMTP 配置读取。 */ () => expect(hook.result.current.smtp).toEqual(smtpFixture));
+    act(/* 打开新建弹窗。 */ () => hook.result.current.openCreate());
+    await act(/* 提交空表单。 */ async () => hook.result.current.handleSave());
+    expect(hook.result.current.formError).toBe('请填写 Device Key');
+    expect(createChannelMock).not.toHaveBeenCalled();
+    act(/* 修改表单。 */ () => hook.result.current.setForm(/* 写入名称。 */ current => ({ ...current, name: 'n' })));
+    expect(hook.result.current.formError).toBe('');
+    act(/* 只留服务器。 */ () => hook.result.current.setSmtp({ smtp_server: 's' }));
+    await act(/* 提交 SMTP。 */ async () => hook.result.current.handleSaveSmtp());
+    expect(hook.result.current.smtpError).toContain('发件邮箱');
+    expect(updateSmtpMock).not.toHaveBeenCalled();
+    act(/* 全部清空。 */ () => hook.result.current.setSmtp({}));
+    expect(hook.result.current.smtpError).toBe('');
+    await act(/* 保存清空后的配置。 */ async () => hook.result.current.handleSaveSmtp());
+    expect(updateSmtpMock).toHaveBeenCalledTimes(1);
     hook.unmount();
   });
 });

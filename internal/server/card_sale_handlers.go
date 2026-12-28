@@ -114,6 +114,8 @@ func (s *Server) listCardSaleRecords(w http.ResponseWriter, r *http.Request) {
 	}
 	// totalPages 是按总数和页大小计算的总页数。
 	totalPages := int((result.Total + int64(result.PageSize) - 1) / int64(result.PageSize))
+	// 响应含卡密明文，禁止被浏览器或代理缓存。
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, cardSaleRecordListResponse{
 		Success: true, Data: newCardSaleRecordResponses(result.Records), Total: result.Total,
 		Page: result.Page, PageSize: result.PageSize, TotalPages: totalPages,
@@ -170,7 +172,7 @@ func (s *Server) getOrderDeliveredCards(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	// records、recordsErr 保存订单的已发卡密台账及读取错误。
-	records, recordsErr := s.cardsApplication().SaleRecordsByOrder(r.Context(), sess.UserID, order.CookieID, order.OrderID)
+	records, recordsErr := s.cardsApplication().SaleRecordsByOrder(r.Context(), sess.UserID, order.OrderID)
 	if recordsErr != nil {
 		writeCardSaleError(w, r, recordsErr, "读取已发卡密失败")
 		return

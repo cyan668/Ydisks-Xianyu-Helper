@@ -13,8 +13,22 @@ export interface SystemSettings {
   ai_api_protocol?: 'openai' | 'anthropic' | string;
   /** 是否把买家图片发给模型识别；服务端可能返回字符串。 */
   ai_vision_enabled?: boolean | string;
+  /** 可选采样温度（字符串形式，留空沿用协议默认行为）。 */
+  ai_temperature?: string;
+  /** 是否按厂商协议显式关闭模型思考模式；服务端可能返回字符串。 */
+  ai_disable_thinking?: boolean | string;
   /** 全局 AI 基础地址。 */
   ai_base_url?: string;
+  /** 备用模型 API 地址；与备用模型名、备用密钥都配置后才启用故障切换。 */
+  ai_backup_url?: string;
+  /** 备用模型名称。 */
+  ai_backup_model?: string;
+  /** 备用模型接口协议；空字符串表示沿用主模型协议。 */
+  ai_backup_protocol?: '' | 'openai' | 'anthropic' | string;
+  /** 备用模型 API 密钥，只在用户输入新值时存在于草稿中。 */
+  ai_backup_api_key?: string;
+  /** 备用模型 API 密钥是否已在服务端配置。 */
+  ai_backup_api_key_configured?: boolean;
   /** 系统默认回复文案。 */
   default_reply?: string;
   /** 是否允许注册新用户。 */

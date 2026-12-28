@@ -14,7 +14,7 @@ import (
 func TestMultiDB_UpgradeCustomHistory(t *testing.T) {
 	// testKey 让各方言目标在创建 Store 前就共享隔离加密密钥。
 	t.Setenv("XIANYU_DATA_KEY", "multi-db-custom-migration-test-key")
-	// previous 是旧定制账本末尾版本；零表示纯官方库，两种官方起点单独验证。
+	// previous 是旧定制账本末尾版本，纯官方库与分账库另行验证。
 	for _, previous := range []int64{59, 60, 61, 62, 63} {
 		t.Run(fmt.Sprintf("from_%d", previous), func(t *testing.T) {
 			// target 是一次性新建的 SQLite、MySQL 或 PostgreSQL 数据库。
@@ -28,11 +28,11 @@ func TestMultiDB_UpgradeCustomHistory(t *testing.T) {
 	}
 }
 
-// TestMultiDB_UpgradeOfficialHistory 验证两个纯官方版本首次安装定制保护以及旧整合候选的独立账本重入。
+// TestMultiDB_UpgradeOfficialHistory 验证从纯官方库首次安装定制保护，以及已分账候选升级或重复启动后保留原配置。
 func TestMultiDB_UpgradeOfficialHistory(t *testing.T) {
 	t.Setenv("XIANYU_DATA_KEY", "multi-db-custom-migration-test-key")
-	// origin 是实际支持的三种升级来源，custom=64 表示原库已使用独立定制账本。
-	for _, origin := range []struct{ official, custom int64 }{{65, 0}, {72, 0}, {65, 64}} {
+	// origin 是待验证的官方与定制账本起点，custom=64 表示原库已使用独立定制账本。
+	for _, origin := range []struct{ official, custom int64 }{{65, 0}, {72, 0}, {77, 0}, {80, 0}, {65, 64}, {72, 64}, {80, 64}} {
 		t.Run(fmt.Sprintf("official_%d_custom_%d", origin.official, origin.custom), func(t *testing.T) {
 			for _, target := range allTestTargets(t) { // target 是仅供本次用例使用的数据库。
 				t.Run(target.name, func(t *testing.T) {
@@ -68,7 +68,7 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous, officialSta
 	if err != nil {
 		t.Fatal(err)
 	}
-	if officialStart < 72 {
+	if officialStart < 80 {
 		// err 确认旧官方版本可独立重建。
 		if _, err := official.DownTo(ctx, officialStart); err != nil {
 			t.Fatal(err)
@@ -132,9 +132,9 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous, officialSta
 			t.Fatalf("启动 %d: %v", pass, err)
 		}
 	}
-	// officialVersion、err 验证官方补齐至 v1.1.0 的 72，且通知父表重建未级联删除绑定或待发通知。
+	// officialVersion、err 验证官方补齐至 v1.1.2 的 80，且通知父表重建未级联删除绑定或待发通知。
 	officialVersion, err := official.GetDBVersion(ctx)
-	if err != nil || officialVersion != 72 {
+	if err != nil || officialVersion != 80 {
 		t.Fatalf("官方账本 %d: %v", officialVersion, err)
 	}
 	// customVersion、err 验证定制 59–63 保留原编号并执行了设置归一迁移。

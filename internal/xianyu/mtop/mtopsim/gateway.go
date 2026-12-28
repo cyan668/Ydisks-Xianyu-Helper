@@ -56,6 +56,8 @@ const (
 	RetAlreadyRated = "FAIL_BIZ_BAD_REQUEST::您已经评价过了"
 	// RetRateNotAllowed 是订单尚未完成、不能评价的标记。
 	RetRateNotAllowed = "FAIL_BIZ_BAD_REQUEST::当前订单不能评价"
+	// RetFlowerNotAllowed 是订单未完成或已求过小红花、不能求花的标记；真实平台文案尚未经真实账号核实，模拟器只保证它属于普通业务错误。
+	RetFlowerNotAllowed = "FAIL_BIZ_BAD_REQUEST::当前订单不能求小红花"
 	// RetOrderNotFound 是订单不存在或不属于当前卖家的标记。
 	RetOrderNotFound = "FAIL_BIZ_ORDER_NOT_EXIST::订单不存在"
 	// RetOrderStatusInvalid 是订单当前状态不允许该操作的标记。
@@ -68,6 +70,8 @@ const (
 	RetBadRequest = "FAIL_BIZ_PARAM_ERROR::参数错误"
 	// RetEditUnsupported 是商品类目不支持网页端发布或编辑的标记，平台不会修改任何数据。
 	RetEditUnsupported = "FAIL_BIZ_PC_NOT_SUPPORT_PUBLISH_OR_EDIT::该类目暂不支持网页端编辑"
+	// RetPermissionDenied 是个人号访问卖家工作台（merchant）已售订单接口时的无权限标记。
+	RetPermissionDenied = "PERMISSION_EXCEPTION::无权限访问"
 )
 
 // 模拟器实现的 MTOP 接口名，与生产客户端请求路径中的接口名一一对应。
@@ -84,6 +88,8 @@ const (
 	APIOrderDetail = "mtop.idle.web.trade.order.detail"
 	// APISoldOrders 分页读取已售订单。
 	APISoldOrders = "mtop.taobao.idle.trade.merchant.sold.get"
+	// APISoldOrdersStandard 分页读取个人号通用已售订单。
+	APISoldOrdersStandard = "mtop.taobao.idle.trade.sold.get"
 	// APIConsign 确认虚拟商品发货。
 	APIConsign = "mtop.taobao.idle.logistic.consign.dummy"
 	// APIFreeShipping 对砍价订单免拼。
@@ -94,6 +100,8 @@ const (
 	APIRateList = "mtop.taobao.idle.merchant.rate.list"
 	// APIRateCreate 评价买家。
 	APIRateCreate = "mtop.taobao.idle.rate.create"
+	// APIRequireFlower 向买家索要小红花（求花）。
+	APIRequireFlower = "mtop.taobao.idlemessage.red.flower"
 	// APIPolish 擦亮商品（主接口）。
 	APIPolish = "mtop.taobao.idle.item.polish"
 	// APIDownShelf 下架在售商品；只改变在售状态，不删除商品。

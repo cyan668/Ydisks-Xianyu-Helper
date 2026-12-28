@@ -26,6 +26,11 @@ type PendingImagePreview = {
   url: string;
 };
 
+/** reportChatRead 上报已读回执；上报是尽力而为的后台动作，取消或失败都不提示、不影响消息展示。 */
+const reportChatRead = (...args: Parameters<typeof markChatRead>): void => {
+  void markChatRead(...args).catch(/* 忽略取消与网络失败，下次打开会话会重新上报。 */ () => undefined);
+};
+
 /** Chat Hook 对外暴露的状态、引用和交互动作。 */
 export type UseChatResult = ChatFeatureState & {
   /** 待确认发送的图片预览；URL 仅在当前预览会话内有效。 */
@@ -227,6 +232,8 @@ export const useChat = (initialChatLink?: ChatDeepLink): UseChatResult => {
   /** setActiveAccountID 处理用户主动切换账号，并丢弃尚未消费的深链目标；调用语义与 React setState 一致。 */
   const setActiveAccountID = useCallback<React.Dispatch<React.SetStateAction<string>>>(/* action 是新的账号标识或基于旧标识的更新函数。 */ action => {
     pendingDeepLinkChatRef.current = undefined;
+    // 切换账号时清空当前会话，避免同 chat_id 脏副本在另一店 Tab 下被错误保留。
+    setActiveChatIDState('');
     setActiveAccountIDState(action);
   }, []);
 
@@ -453,7 +460,7 @@ export const useChat = (initialChatLink?: ChatDeepLink): UseChatResult => {
       if (!isCurrentChatRequest(messageSequence.current, sequence, controller.signal)) return;
       // readReceipts 只确认可被平台接受的普通入站消息。
       const readReceipts = collectChatReadReceipts(page.messages, activeChatID);
-      void markChatRead(activeAccountID, activeChatID, readReceipts, { signal: controller.signal });
+      reportChatRead(activeAccountID, activeChatID, readReceipts, { signal: controller.signal });
       setMessages(page.messages);
       setHasOlder(page.has_more);
       setHistoryCursor(page.next_cursor);
@@ -592,7 +599,7 @@ export const useChat = (initialChatLink?: ChatDeepLink): UseChatResult => {
       if (message.direction === 'incoming' && message.message_type !== 'system') {
         // readReceipts 为当前实时消息生成平台要求的会话读取回执。
         const readReceipts = collectChatReadReceipts([message], message.chat_id);
-        void markChatRead(accountID, message.chat_id, readReceipts);
+        reportChatRead(accountID, message.chat_id, readReceipts);
       }
     }
     if (!knownInLoadedSessions) void reloadSessions(accountID);

@@ -55,14 +55,6 @@ const DeliveryTemplates: React.FC<DeliveryTemplatesProps> = ({ libraryImageChoos
     setDraft(/* current 是更新前的模板草稿。 */ current => ({ ...current, enabled: event.target.checked }));
   };
 
-  // updateMessageContent 更新指定顺序消息的正文并保留其他消息。
-  const updateMessageContent = (index /* index 是待更新消息在模板中的顺序下标。 */: number, event /* event 是消息输入框的最新编辑事件。 */: React.ChangeEvent<HTMLTextAreaElement>): void => {
-    setDraft(/* current 是更新前的模板草稿。 */ current => ({
-      ...current,
-      messages: current.messages.map(/* currentMessage 是待检查的模板消息。 */ (currentMessage, messageIndex) => messageIndex === index ? { content: event.target.value } : currentMessage),
-    }));
-  };
-
   // setMessageContent 直接替换指定顺序消息的正文，供图片库选择与文本/图片切换使用。
   const setMessageContent = (index /* index 是待更新消息在模板中的顺序下标。 */: number, content /* content 是新的消息正文，图片消息为图片令牌。 */: string): void => {
     setDraft(/* current 是更新前的模板草稿。 */ current => ({
@@ -96,9 +88,7 @@ const DeliveryTemplates: React.FC<DeliveryTemplatesProps> = ({ libraryImageChoos
       // nextDraft 保存清理后的模板提交草稿。
       const nextDraft = { ...draft, name: draft.name.trim(), messages };
       await persistTemplate(editingID, nextDraft);
-      setEditingID(null);
-      setDraft(emptyDraft());
-      setEditorOpen(false);
+      closeEditor();
     } catch (/* error 是模板保存失败原因。 */ error) {
       alert(`保存发货模板失败：${(error as Error).message}`);
     }
@@ -126,7 +116,10 @@ const DeliveryTemplates: React.FC<DeliveryTemplatesProps> = ({ libraryImageChoos
           <article key={template.id} className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="font-black text-slate-900">{template.name}</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-black text-slate-900">{template.name}</h2>
+                  <span title="批量铺货 Excel 的「付款发货内容」填这个编号" className="rounded-md bg-sky-50 px-2 py-0.5 font-mono text-xs font-bold text-sky-700">T{template.id}</span>
+                </div>
                 <p className="mt-1 text-xs text-slate-500">{template.messages.length} 条消息 · {template.enabled ? '已启用' : '已停用'}</p>
               </div>
               <FileStack className="h-5 w-5 text-sky-500" />
@@ -150,7 +143,7 @@ const DeliveryTemplates: React.FC<DeliveryTemplatesProps> = ({ libraryImageChoos
             <div className="modal-header flex items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.2em] text-sky-600">Delivery template editor</p>
-                <h2 id="delivery-template-editor-title" className="mt-1 text-2xl font-black tracking-tight text-gray-950">{editingID === null ? '新建发货模板' : '编辑发货模板'}</h2>
+                <h2 id="delivery-template-editor-title" className="mt-1 text-2xl font-black tracking-tight text-gray-950">{editingID === null ? '新建发货模板' : `编辑发货模板 · T${editingID}`}</h2>
                 <p className="mt-1 text-sm font-medium text-gray-500">消息按顺序发送，卡密变量在自动化规则中绑定库存。</p>
               </div>
               <button type="button" onClick={closeEditor} className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-2xl bg-gray-100 transition-colors hover:bg-gray-200" aria-label="关闭编辑器"><X className="h-5 w-5 text-gray-600" /></button>
@@ -168,7 +161,7 @@ const DeliveryTemplates: React.FC<DeliveryTemplatesProps> = ({ libraryImageChoos
                   </div>
 
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-black text-gray-900">发送消息</h3><p className="mt-1 text-xs text-gray-500">每一行消息都会独立发送，顺序从上到下。</p></div><span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700">{draft.messages.length} 条消息</span></div>
+                    <div className="flex items-center justify-between gap-3"><div><h3 className="text-sm font-black text-gray-900">发送消息</h3><p className="mt-1 text-xs text-gray-500">每条消息按顺序单独发送。</p></div><span className="rounded-full bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700">{draft.messages.length} 条消息</span></div>
                     {draft.messages.map(/* message 是正在编辑的模板消息。 */ (message, index) => (
                       <div key={index} className="flex gap-2 rounded-2xl border border-gray-200 bg-gray-50/70 p-3">
                         <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-white text-xs font-black text-gray-400">{index + 1}</div>
@@ -178,7 +171,7 @@ const DeliveryTemplates: React.FC<DeliveryTemplatesProps> = ({ libraryImageChoos
                           </div>
                         ) : (
                           <div className="flex-1 space-y-2">
-                            <textarea value={message.content} onChange={/* callback 更新当前消息正文。 */ event => updateMessageContent(index, event)} placeholder="例如：感谢购买，您的卡密是 {{cards.main}}" className="ios-input min-h-24 w-full resize-y rounded-xl bg-white px-4 py-3" />
+                            <textarea value={message.content} onChange={/* event 提供此行最新文本，图片与文字共用相同的按行更新逻辑。 */ event => setMessageContent(index, event.target.value)} placeholder="例如：感谢购买，您的卡密是 {{cards.main}}" className="ios-input min-h-24 w-full resize-y rounded-xl bg-white px-4 py-3" />
                             {libraryImageChooser && <ImageSourceField value={{ url: '', libraryImageId: 0 }} onChange={/* source 选中图片库图片后，整条消息改为图片消息。 */ source => { if (source.libraryImageId > 0) setMessageContent(index, imageToken(source.libraryImageId)); }} chooser={libraryImageChooser} allowUrl={false} />}
                           </div>
                         )}
@@ -211,14 +204,14 @@ const DeliveryTemplates: React.FC<DeliveryTemplatesProps> = ({ libraryImageChoos
                     <ol className="list-decimal space-y-1.5 pl-5">
                       <li>直接在消息正文中写入占位符，例如 <code className="rounded bg-white px-1 py-0.5 font-mono text-[11px] text-sky-700">{'{{order_id}}'}</code>，不用填写 <code>delivery.</code> 前缀。</li>
                       <li>保存模板后，在自动化规则中选择该模板。</li>
-                      <li>模板中的卡密变量需要在规则页分别绑定库存；自定义变量需要在规则页填写对应的 key 和字符串 value。</li>
+                      <li>在规则页为每个卡密变量绑定库存，为每个自定义变量填写键名和文本值。</li>
                       <li>发货时系统会替换订单、库存、卡密和自定义字符串。</li>
                     </ol>
                   </div>
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                     <p className="font-bold">示例</p>
                     <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px]">{'感谢购买！\n订单：{{order_id}}\n主卡：{{cards.main}}\n备注：{{custom.remark}}'}</pre>
-                    <p className="mt-2">上例会要求在规则页绑定 <code className="font-mono">main</code> 卡密库存，并填写 <code className="font-mono">remark</code> 对应的字符串。</p>
+                    <p className="mt-2">在规则页绑定 <code className="font-mono">main</code> 卡密库存，并填写 <code className="font-mono">remark</code> 对应的文本。</p>
                   </div>
                   <p className="text-[11px] leading-5 text-gray-500">买家昵称缺失时替换为空字符串；模板变量仅用于发货模板。</p>
                 </aside>

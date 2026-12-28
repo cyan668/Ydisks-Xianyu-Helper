@@ -246,7 +246,7 @@ func TestMultiDBKeywordExpressionsCRUD(t *testing.T) {
 			// cookieID 保存当前方言测试账号的标识，不包含凭证内容。
 			cookieID := target.name + "_keyword_cookie_" + suffix
 			// saveErr 保存测试账号归属记录写入错误。
-			if saveErr := target.store.Cookies.Save(ctx, cookieID, "cv", user.ID); saveErr != nil {
+			if saveErr := insertLegacyCookie(ctx, target.store, cookieID, "cv", user.ID); saveErr != nil {
 				t.Fatalf("save cookie: %v", saveErr)
 			}
 			exerciseKeywordExpressionCRUD(t, target.store, user.ID, cookieID)
@@ -272,7 +272,7 @@ func TestMultiDBKeywordExpressionsMigration(t *testing.T) {
 			goose.SetBaseFS(migrationsFS)
 			// version、versionErr 保存回退前的迁移版本及读取错误。
 			version, versionErr := goose.GetDBVersion(target.store.DB)
-			if versionErr != nil || version != 72 {
+			if versionErr != nil || version != 80 {
 				t.Fatalf("initial migration version=%d err=%v", version, versionErr)
 			}
 			// 先回滚定制来源，之后的重新升级须同时重建商品兜底快照。
@@ -296,7 +296,7 @@ func TestMultiDBKeywordExpressionsMigration(t *testing.T) {
 			}
 			// finalVersion、finalVersionErr 保存重新升级后的最新迁移版本及读取错误。
 			finalVersion, finalVersionErr := goose.GetDBVersion(target.store.DB)
-			if finalVersionErr != nil || finalVersion != 72 {
+			if finalVersionErr != nil || finalVersion != 80 {
 				t.Fatalf("final migration version=%d err=%v", finalVersion, finalVersionErr)
 			}
 		})

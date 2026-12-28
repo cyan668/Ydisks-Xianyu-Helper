@@ -21,7 +21,7 @@ A channel with no event selected under "Notification content" receives every eve
 | Review request | `automation_review_missing_timeout` | The "review request" automation task reaches a success or failure end state. |
 | Manual delivery result | `manual_delivery_result` | Result of a manual full delivery or manual confirm-shipment on the order page; the title reads "[Manual delivery] success/failure". |
 | Manual handling required | `manual_intervention_required` | An automation stopped because the outcome is uncertain, state is missing, or it cannot safely continue, and you must check the order; critical level. |
-| Human agent requested (人工客服) | `chat_manual_requested` | A buyer message matched a keyword rule with "命中后通知人工" (notify a human on match) checked; the body includes the buyer nickname, conversation, product, and the buyer's words. At most one notification per conversation every 10 minutes; warning level. |
+| Human agent requested (人工客服) | `chat_manual_requested` | A buyer message matched a keyword rule with "命中后通知人工" (notify a human on match) checked, or the AI judged that a human is needed (account AI setting “AI 判断需要人工时通知我”, title “AI 判断需要人工客服”); the body includes the buyer nickname, conversation, product, and the buyer's words. At most one notification per conversation every 10 minutes; warning level. |
 | New message (新消息) | `chat_message_received` | A buyer message is first stored successfully; messages from the same conversation within the one-second debounce window are merged. When `XIANYU_PUBLIC_URL` is configured, the notification includes a link to that account and conversation. |
 | Unanswered message (未回复消息) | `chat_unanswered` | A buyer message got no automatic reply (including when a send-once default reply has already been used). Not sent when the message just received the item first reply, matched a reply rule configured with empty content, the conversation is in a manual takeover pause, or the Agent took it over. Delivered only to agent event channels (`chat.unanswered`). |
 | Bulk listing batch (批量发布) | `publish_batch_finished` | A bulk-listing batch ends on its own. Delivered only to agent event channels (`publish_batch.finished`). |
@@ -61,7 +61,7 @@ Agent event channels subscribe to the same categories as above; the `type` field
 
 | Channel | Required | Optional |
 | --- | --- | --- |
-| Bark | Bark server (e.g. `https://api.day.app`), Device Key | title (defaults to the first line of the notification), sound (default `default`), group (default `xianyu`) |
+| Bark | Device Key | Bark server (leave empty for the official `https://api.day.app`), title (defaults to the first line of the notification), sound (default `default`), group (default `xianyu`) |
 | DingTalk bot | Webhook URL | signing secret (generated when "sign" is ticked, starts with `SEC`) |
 | Feishu bot | one of two connection methods: "Webhook link" needs a Webhook URL; "QR authorization" needs only a Feishu scan, no keys | for the Webhook method, the signature secret (generated when "signature verification" is chosen) |
 | WeCom bot | Webhook URL | — |
@@ -81,6 +81,7 @@ After saving a channel, verify it with the "Test" button on the channel row. It 
 ## Email and SMTP
 
 - The system SMTP is saved by an administrator in "SMTP mail settings" at the bottom of the Notification Settings page (visible to administrators only) and is inherited in full by email channels by default; with "use separate SMTP" on, that channel uses only its own complete set, and the two sets are never mixed.
+- When saving the system SMTP, server, login and password/authorization code must be filled in together (a saved password need not be re-entered) and anything missing is listed above the button; clearing everything removes the configuration. The channel dialog shows next to Save when a required field is missing or an address does not start with `http://` or `https://`.
 - Sending needs at least an SMTP server, a login and a recipient; if no sender address is set, the login address is used as the sender. QQ Mail needs an authorization code, not the login password.
 - STARTTLS is on by default (typical for port 587); ticking "SSL/TLS direct" (typical for port 465) switches to direct TLS, and the two options are mutually exclusive. If STARTTLS is required but the server does not support it, the send fails.
 - Authentication prefers `PLAIN`; when the server offers only `LOGIN`, `LOGIN` is used automatically.

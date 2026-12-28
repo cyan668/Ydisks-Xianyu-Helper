@@ -52,6 +52,10 @@ const AccountList = lazy(/* AccountList 页面按路由激活时加载。 */ () 
 const AccountEditModal = lazy(/* 账号编辑弹窗随账号页面按需加载。 */ () => import('../features/accounts/components/AccountEditModal').then(/* module 提供账号编辑弹窗的具名导出。 */ module => ({ default: module.AccountEditModal })));
 // OrderList 是按需加载的订单页面，避免首屏载入订单导入与刷新代码。
 const OrderList = lazy(/* OrderList 页面按路由激活时加载。 */ () => import('../features/orders/pages/OrderList'));
+// OwnershipReviewSection 在订单详情首次打开时按需加载，保持订单页主分片在预算内。
+const OwnershipReviewSection = lazy(/* 归属复核区块随订单详情按需加载。 */ () => import('../features/orders/components/OwnershipReviewSection').then(/* module 提供归属复核区块的具名导出。 */ module => ({ default: module.OwnershipReviewSection })));
+// ReviewGiftSection 在打开已完成订单详情时按需加载，保持订单页主分片在预算内。
+const ReviewGiftSection = lazy(/* 补发评价赠品区块随订单详情按需加载。 */ () => import('../features/orders/components/ReviewGiftSection').then(/* module 提供补发评价赠品区块的具名导出。 */ module => ({ default: module.ReviewGiftSection })));
 // SalesStats 是按需加载的销售统计页面，避免首屏载入图表代码。
 const SalesStats = lazy(/* SalesStats 页面按路由激活时加载。 */ () => import('../features/sales/pages/SalesStats'));
 // CardList 是按需加载的卡密页面，避免首屏载入卡密批量处理代码。
@@ -64,6 +68,13 @@ const PublishSpecsEditor = lazy(/* 规格编辑器随商品页面路由加载。
 const PublishImagesEditor = lazy(/* 图片编辑器随商品页面路由加载。 */ () => import('../features/items/components/PublishImagesEditor').then(/* module 提供图片编辑器的具名导出。 */ module => ({ default: module.PublishImagesEditor })));
 // ItemAISettingsModal 在商品页面中按需加载，保持商品主分片在预算内。
 const ItemAISettingsModal = lazy(/* 商品 AI 弹窗随商品页面路由加载。 */ () => import('../features/items/components/ItemAISettingsModal').then(/* module 提供商品 AI 弹窗的具名导出。 */ module => ({ default: module.ItemAISettingsModal })));
+// ItemExportButton 在商品页面中按需加载，保持商品主分片在预算内。
+const ItemExportButton = lazy(/* 商品导出按钮随商品页面路由加载。 */ () => import('../features/items/components/ItemExportButton').then(/* module 提供商品导出按钮的具名导出。 */ module => ({ default: module.ItemExportButton })));
+// ItemTable 是商品页列表视图表格，切到列表视图时才渲染。
+const ItemTable = lazy(/* 商品列表表格随商品页面路由加载。 */ () => import('../features/items/components/ItemTable'));
+// ItemGroupToolbar、AddToGroupDialog 是商品分组管理界面，保持商品主分片在预算内。
+const ItemGroupToolbar = lazy(/* 分组标签栏随商品页面路由加载。 */ () => import('../features/items/components/ItemGroupToolbar'));
+const AddToGroupDialog = lazy(/* 添加商品弹窗在打开时加载。 */ () => import('../features/items/components/AddToGroupDialog'));
 // ItemStockModal 在商品页面中按需加载，保持商品主分片在预算内。
 const ItemStockModal = lazy(/* 商品库存弹窗随商品页面路由加载。 */ () => import('../features/items/components/ItemStockModal').then(/* module 提供商品库存弹窗的具名导出。 */ module => ({ default: module.ItemStockModal })));
 // LibraryImagePicker 供商品页单品发布按需使用，图片库代码仅在打开选择器时加载。
@@ -97,6 +108,8 @@ const ReplyProtectionPanel = lazy(/* 回复保护和内容冷却面板只在对�
 const ItemFallbackPanel = lazy(/* 商品兜底管理面板按页签加载，使用规则页共享本地商品目录。 */ () => import('../features/rules/components/ItemFallbackPanel'));
 // MessageFilterPanel 仅在消息过滤页签打开时加载，不增加 Rules 主分片。
 const MessageFilterPanel = lazy(/* 消息过滤管理面板按页签加载。 */ () => import('../features/rules/components/MessageFilterPanel'));
+// ItemGroupPanel 是商品分组 Agent 配置区块，仅在规则页打开“Agent 回复”页签时下载。
+const ItemGroupPanel = lazy(/* 分组 Agent 配置随规则页签按需加载。 */ () => import('../features/rules/components/ItemGroupPanel'));
 // DeliveryTemplates 是按需加载的发货模板管理页面。
 const DeliveryTemplates = lazy(/* DeliveryTemplates 页面按路由激活时加载。 */ () => import('../features/delivery-templates/pages/DeliveryTemplates'));
 // Notifications 是按需加载的通知页面，避免首屏载入通知配置代码。
@@ -161,10 +174,10 @@ export const AppContent: React.FC<AppContentProps> = ({
       case 'dashboard': return <Dashboard />;
       case 'accounts': return <AccountList accountEditModal={AccountEditModal} onOpenChat={onOpenChat} />;
       case 'chat': return <Chat libraryImageChooser={LibraryImageChooser} initialChatLink={chatDeepLink} />;
-      case 'orders': return <OrderList />;
+      case 'orders': return <OrderList ownershipReviewSection={OwnershipReviewSection} reviewGiftSection={ReviewGiftSection} />;
       case 'sales': return <SalesStats />;
       case 'cards': return <CardList libraryImageChooser={LibraryImageChooser} />;
-      case 'items': return <ItemList onConfigureDelivery={handleConfigureDelivery} publishSpecsEditor={PublishSpecsEditor} publishImagesEditor={PublishImagesEditor} itemAISettingsModal={ItemAISettingsModal} itemStockModal={ItemStockModal} libraryImagePicker={LibraryImagePicker} />;
+      case 'items': return <ItemList onConfigureDelivery={handleConfigureDelivery} itemTable={ItemTable} itemGroupToolbar={ItemGroupToolbar} addToGroupDialog={AddToGroupDialog} publishSpecsEditor={PublishSpecsEditor} publishImagesEditor={PublishImagesEditor} itemAISettingsModal={ItemAISettingsModal} itemStockModal={ItemStockModal} libraryImagePicker={LibraryImagePicker} itemExportButton={ItemExportButton} />;
       case 'rules': return <Rules
         initialDeliveryTarget={deliveryRuleTarget}
         onDeliveryTargetHandled={onDeliveryTargetHandled}
@@ -173,6 +186,7 @@ export const AppContent: React.FC<AppContentProps> = ({
         protectionPanel={ReplyProtectionPanel}
         fallbackPanel={ItemFallbackPanel}
         filtersPanel={MessageFilterPanel}
+        itemGroupPanel={ItemGroupPanel}
         libraryImageChooser={LibraryImageChooser}
         cardCreateDialog={CardCreateDialog}
       />;

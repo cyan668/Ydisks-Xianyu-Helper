@@ -96,13 +96,22 @@ export const parseJSONObject = (raw?: string): Record<string, any> => {
   }
 };
 
+// reviewWaitHours 返回求评价首次等待小时数，口径与后端 parseReviewRuleConfig 一致：显式的非负整数（含 0，表示计时起点后立即发送，
+// 可用作发货后提醒收货）原样采用；缺失、空串、负数、小数或非数字回退默认 72 小时（小数不截断，避免 0.5 变成立即发送）。raw 是配置中的原始字段值。
+export const reviewWaitHours = (raw: unknown) => {
+  if (raw === undefined || raw === null || (typeof raw === 'string' && raw.trim() === '')) return 72;
+  // value 是原始字段转换后的数字小时数。
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 ? value : 72;
+};
+
 // reviewLookbackHours 返回求评价规则实际生效的回溯窗口小时数，口径与后端 effectiveLookbackHours 一致：
 // 未显式配置时为「走完全部求评流程所需时长 + 24 小时」，显式值不得小于首次等待时长。
 export const reviewLookbackHours = (raw?: string) => {
   // current 是求评价配置的已有字段。
   const current = parseJSONObject(raw);
   // afterShipped 是发货后首次求评的等待小时数。
-  const afterShipped = Number(current.after_shipped_hours) > 0 ? Number(current.after_shipped_hours) : 72;
+  const afterShipped = reviewWaitHours(current.after_shipped_hours);
   // repeat 是再次求评的间隔小时数。
   const repeat = Number(current.repeat_interval_hours) > 0 ? Number(current.repeat_interval_hours) : 24;
   // attempts 是最多求评次数。
@@ -121,12 +130,15 @@ export const buildReviewConfig = (raw?: string, patch: Record<string, number | s
   const lookback = Number(current.max_lookback_hours) > 0 ? { max_lookback_hours: Number(current.max_lookback_hours) } : {};
   // basis 是首次等待的计时起点：completed 为买家确认收货，其余按发货计时（缺省，兼容历史规则）。
   const basis = current.basis === 'completed' ? { basis: 'completed' } : {};
+  // dailyOnce 保留“同一买家每天只发一次”开关，未开启时不写入。
+  const dailyOnce = current.buyer_daily_once === true ? { buyer_daily_once: true } : {};
   return JSON.stringify({
-    after_shipped_hours: Number(current.after_shipped_hours || 72),
+    after_shipped_hours: reviewWaitHours(current.after_shipped_hours),
     repeat_interval_hours: Number(current.repeat_interval_hours || 24),
     max_attempts: Number(current.max_attempts || 1),
     ...lookback,
     ...basis,
+    ...dailyOnce,
     ...patch,
   });
 };
@@ -252,6 +264,10 @@ export const boolFlag = (value: unknown): boolean => value === true || value ===
 /** withAllItemsConfirmation 将用户对全部商品发货的确认写入规则 JSON，保留其他配置；raw 为旧配置，confirmed 为明确勾选状态。 */
 export const withAllItemsConfirmation = (raw: string | undefined, confirmed: boolean): string =>
   JSON.stringify({ ...parseJSONObject(raw), allow_all_items: confirmed });
+
+/** withBuyerDailyOnce 写入或清除“同一买家每天只发一次”开关并保留其他配置；raw 为旧配置，enabled 为勾选状态。 */
+export const withBuyerDailyOnce = (raw: string | undefined, enabled: boolean): string =>
+  JSON.stringify({ ...parseJSONObject(raw), buyer_daily_once: enabled || undefined });
 
 /** needsAllItemsConfirmation 判断 rule 是否为尚未确认的账号级付款发货规则，用于列表提示和避免误认已启用。 */
 export const needsAllItemsConfirmation = (rule: Partial<ShippingRule>): boolean =>

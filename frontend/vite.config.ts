@@ -92,8 +92,12 @@ export default defineConfig({
           ) {
             return 'chat-session-actions';
           }
-          // 模板请求 Hook 只服务模板管理页，独立分片可保持编辑器页面在既有下载预算内。
-          if (modulePath.includes('/app/features/delivery-templates/hooks.')) {
+          // 代理表单、账号转移与标签栏共用账号代理分片，独立于账号列表和应用入口。
+          if (modulePath.includes('/app/features/accounts/proxies/')) {
+            return 'account-proxies';
+          }
+          // 模板请求与图片令牌编解码一同归入模板运行时，避免编辑器重复打包。
+          if (modulePath.includes('/app/features/delivery-templates/hooks.') || modulePath.includes('/app/features/delivery-templates/messageImage.')) {
             return 'delivery-template-runtime';
           }
           // 规则安全确认和异常处置控件共用独立静态分片，控制规则主页面体积并保留集中审计入口。

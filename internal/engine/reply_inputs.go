@@ -43,7 +43,7 @@ func (r *ReplyService) prepareReplyInputs(ctx context.Context, message ChatMessa
 		}
 		if gate.skipAll() {
 			if rule := r.keywordReply(ctx, part); rule != nil && rule.NotifyManual { // rule 允许暂停期间继续呼叫人工。
-				r.requestManualReply(ctx, part)
+				r.requestManualReply(ctx, part, ManualTriggerKeyword)
 			}
 			continue
 		}

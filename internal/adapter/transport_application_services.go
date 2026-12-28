@@ -78,6 +78,8 @@ type TransportApplicationServices struct {
 	ItemGreetings *itemgreetingapp.Service
 	// AgentReplies 提供账号外部 Agent 回复配置与连接测试用例。
 	AgentReplies *agentreplyapp.Service
+	// ItemGroups 提供商品分组（每组独立 Agent 配置）用例。
+	ItemGroups *agentreplyapp.GroupService
 	// Keywords 提供关键词、商品兜底和消息过滤配置用例。
 	Keywords *keywordsapp.Service
 	// BuyerBlocks 提供交易黑名单管理用例。
@@ -127,6 +129,7 @@ func NewTransportApplicationServices(options TransportApplicationServiceOptions)
 		ItemGreetings:          itemgreetingapp.NewService(options.AutomationDependencies.NewItemGreetingRepository()),
 		BuyerBlocks:            blockapp.NewServiceWithPlatform(options.AutomationDependencies.NewBuyerBlockRepository(), options.BuyerBlockPlatform),
 		AgentReplies:           agentreplyapp.NewService(options.AutomationDependencies.NewAgentReplyRepository(), NewAgentReplyTester()),
+		ItemGroups:             agentreplyapp.NewGroupService(options.AutomationDependencies.NewItemGroupRepository()),
 		Keywords:               keywordsapp.NewService(options.AutomationDependencies.NewKeywordRepository()),
 		RuntimeLogs:            logsapp.NewService(options.RuntimeLogSource),
 	}
@@ -142,7 +145,7 @@ func (services *TransportApplicationServices) Validate() error {
 	if services == nil {
 		return fmt.Errorf("transport 应用服务集合不能为空")
 	}
-	if services.Settings == nil || services.Admin == nil || services.AccountTasks == nil || services.UncertainNotifications == nil || services.NotificationChannels == nil || services.Analytics == nil || services.AutomationIssues == nil || services.AutomationAudit == nil || services.AutomationRules == nil || services.DeliveryTemplates == nil || services.Cards == nil || services.APICardTester == nil || services.PublishAutomationRules == nil || services.DefaultReplies == nil || services.ItemGreetings == nil || services.AgentReplies == nil || services.BuyerBlocks == nil || services.Keywords == nil || services.RuntimeLogs == nil {
+	if services.Settings == nil || services.Admin == nil || services.AccountTasks == nil || services.UncertainNotifications == nil || services.NotificationChannels == nil || services.Analytics == nil || services.AutomationIssues == nil || services.AutomationAudit == nil || services.AutomationRules == nil || services.DeliveryTemplates == nil || services.Cards == nil || services.APICardTester == nil || services.PublishAutomationRules == nil || services.DefaultReplies == nil || services.ItemGreetings == nil || services.AgentReplies == nil || services.ItemGroups == nil || services.BuyerBlocks == nil || services.Keywords == nil || services.RuntimeLogs == nil {
 		return fmt.Errorf("transport 应用服务集合存在未装配服务")
 	}
 	return nil

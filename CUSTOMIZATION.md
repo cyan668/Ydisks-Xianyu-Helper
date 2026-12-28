@@ -1,7 +1,7 @@
 # 定制版维护与官方升级
 
 此仓库是 [官方 Ydisks](https://github.com/Christ9038/Ydisks-Xianyu-Helper) 的公开 Fork。
-本地升级分支 `codex/upstream-v1.1.0` 整合了官方正式版 **v1.1.0**（`d217a973`）和上一版定制候选（`eebe9040`）。分支记录本地候选，`codex/custom` 通过 PR 接收升级。原作者的 LICENSE、NOTICE 和版权声明保留。
+本地升级分支 `codex/upstream-v1.1.2` 整合了官方正式版 **v1.1.2**（`22f8f5e7`）和上一版定制候选（`4a09922a`）。分支记录本地候选，`codex/custom` 通过 PR 接收升级。原作者的 LICENSE、NOTICE 和版权声明保留。
 
 ## 日常只维护 `codex/custom`
 

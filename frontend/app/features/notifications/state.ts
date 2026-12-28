@@ -9,13 +9,13 @@ export const notificationChannelTypes: Record<NotificationChannelType, Notificat
   bark: {
     label: 'Bark', icon: Bell,
     fields: [
-      { key: 'server_url', label: 'Bark 服务器', placeholder: 'https://api.day.app', required: true },
+      { key: 'server_url', label: 'Bark 服务器（可选）', placeholder: '留空使用 https://api.day.app' },
       { key: 'device_key', label: 'Device Key', placeholder: '你的 Bark 设备 Key', required: true },
       { key: 'title', label: '标题（可选）', placeholder: 'Ydisks闲鱼助手' },
       { key: 'sound', label: '铃声（可选）', placeholder: 'default' },
       { key: 'group', label: '分组（可选）', placeholder: 'xianyu' },
     ],
-    guide: { steps: ['App Store 搜索并安装 Bark（免费）', '打开 Bark App，首页会显示一条测试 URL，形如 https://api.day.app/<key>/这是测试推送内容', 'URL 路径里 <key> 那一段就是 Device Key，复制填入', '服务器地址默认 https://api.day.app，自建服务端则填自建域名'], urlFormat: 'https://api.day.app/<你的key>/测试内容', note: '不需要 secret，Device Key 本身就是唯一凭证。' },
+    guide: { steps: ['App Store 搜索并安装 Bark（免费）', '打开 Bark App，首页会显示一条测试 URL，形如 https://api.day.app/<key>/这是测试推送内容', 'URL 路径里 <key> 那一段就是 Device Key，复制填入', '服务器地址可留空，默认使用官方 https://api.day.app；自建服务端则填自建域名'], urlFormat: 'https://api.day.app/<你的key>/测试内容', note: '不需要 secret，Device Key 本身就是唯一凭证。' },
   },
   dingtalk: {
     label: '钉钉机器人', icon: MessageCircle,
@@ -115,8 +115,15 @@ export const notificationEventSummary = (events?: NotificationEventType[]): stri
   ).join('、');
 };
 
+// channelPreservesConfig 判断该类型的已有渠道编辑时是否默认沿用服务端配置：列表摘要不返回任何凭据，
+// 因此除了有独立保留模式的邮件（preserveSMTP）和始终不提交配置的扫码飞书应用渠道外，其余类型都走此模式。
+export const channelPreservesConfig = (type: NotificationChannelType): boolean => type !== 'email' && type !== 'feishu_app';
+
 // normalizeNotificationForm 将编辑中的渠道配置复制为独立表单对象。
 export const normalizeNotificationForm = (channel: NotificationChannel, smtp: SystemSettings): NotificationForm => {
+  if (channelPreservesConfig(channel.type)) {
+    return { name: channel.name, type: channel.type, enabled: channel.enabled, config: {}, preserveConfig: true, event_types: normalizeNotificationEventTypes(channel.event_types || []), account_ids: [] };
+  }
   // normalizedEmailConfig 是邮件渠道的兼容配置副本。
   const normalizedEmailConfig = channel.type === 'email' ? normalizeEmailChannelConfig({ ...(channel.config || {}) }) : null;
   // config 是编辑表单实际使用的渠道配置。
@@ -130,14 +137,25 @@ export const normalizeNotificationForm = (channel: NotificationChannel, smtp: Sy
 export const validateNotificationForm = (form: NotificationForm): string => {
   // meta 是当前渠道类型的静态校验配置。
   const meta = notificationChannelTypes[form.type];
-  // missingField 是第一个未填写的渠道必填字段。
-  const missingField = meta.fields.find(
-    // field 是当前渠道字段定义。
-    field => field.required && !String(form.config[field.key] || '').trim(),
-  );
-  if (missingField) return `请填写 ${missingField.label}`;
+  if (!form.preserveConfig) {
+    // missingField 是第一个未填写的渠道必填字段。
+    const missingField = meta.fields.find(
+      // field 是当前渠道字段定义。
+      field => field.required && !String(form.config[field.key] || '').trim(),
+    );
+    if (missingField) return `请填写 ${missingField.label}`;
+  }
   if (!form.name.trim()) return '请填写渠道名称';
-  if (form.type === 'agent_event' && String(form.config.secret || '').length < 16) return '签名密钥至少需要 16 个字符';
+  if (!form.preserveConfig) {
+    // invalidURLField 是填写了非 http(s) 地址的地址字段。
+    const invalidURLField = meta.fields.find(
+      // field 是当前渠道字段定义。
+      field => (field.key === 'webhook_url' || field.key === 'server_url')
+        && String(form.config[field.key] || '').trim() !== '' && !/^https?:\/\//i.test(String(form.config[field.key]).trim()),
+    );
+    if (invalidURLField) return `${invalidURLField.label} 需要以 http:// 或 https:// 开头`;
+  }
+  if (form.type === 'agent_event' && !form.preserveConfig && String(form.config.secret || '').length < 16) return '签名密钥至少需要 16 个字符';
   if (form.type === 'email') {
     // config 是邮件渠道归一化后的提交配置。
     const config = buildEmailChannelConfig(form.config);
@@ -158,13 +176,37 @@ export const validateNotificationForm = (form: NotificationForm): string => {
   return '';
 };
 
+// validateSmtpSettings 校验系统 SMTP 配置，返回缺少或错误项的提示，通过时为空串。
+// 服务器、发件邮箱、发件地址和手动输入的密码全为空视为清除配置，允许保存。
+export const validateSmtpSettings = (smtp: SystemSettings): string => {
+  // text 将配置值归一为去空白的文本。
+  const text = (value: unknown): string => String(value ?? '').trim();
+  // server、user、from 是当前填写的服务器、登录邮箱与发件地址。
+  const server = text(smtp.smtp_server), user = text(smtp.smtp_user), from = text(smtp.smtp_from_address);
+  // passwordEdited 表示用户本次改过密码框；未改动时沿用服务端已保存的密码。
+  const passwordEdited = Object.prototype.hasOwnProperty.call(smtp, 'smtp_password');
+  // typedPassword 是本次手动输入的密码。
+  const typedPassword = passwordEdited ? text(smtp.smtp_password) : '';
+  if (!server && !user && !from && !typedPassword) return '';
+  // hasPassword 表示保存后服务端会持有密码。
+  const hasPassword = passwordEdited ? typedPassword !== '' : Boolean(smtp.smtp_password_configured);
+  // missing 按页面顺序收集缺少的字段名称。
+  const missing = [!server && 'SMTP 服务器', !user && '发件邮箱', !hasPassword && '邮箱密码 / 授权码'].filter(Boolean);
+  if (missing.length > 0) return `请填写 ${missing.join('、')}`;
+  // port 是保存时使用的端口，未填写时取默认值。
+  const port = Number(smtp.smtp_port || 587);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return 'SMTP 端口需要在 1 到 65535 之间';
+  if (from && !from.includes('@')) return '发件邮箱地址格式不正确';
+  return '';
+};
+
 // buildNotificationPayload 将表单转换为通知渠道保存请求。
 export const buildNotificationPayload = (form: NotificationForm): NotificationPayload => ({
   name: form.name.trim(),
   type: form.type,
   ...(form.type === 'email' && form.preserveSMTP
     ? { email_recipient: String(form.config.to_email ?? '').trim() }
-    : form.type === 'feishu_app'
+    : form.type === 'feishu_app' || form.preserveConfig
       ? {}
       : { config: form.type === 'email' ? buildEmailChannelConfig(form.config) : form.config }),
   event_types: form.event_types,

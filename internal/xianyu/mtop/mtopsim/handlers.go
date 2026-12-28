@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"xianyu-go/internal/xianyu/mtop"
 )
@@ -22,11 +23,13 @@ func (g *Gateway) handlers() map[string]handlerFunc {
 		APIItemList:                     g.handleItemList,
 		APIOrderDetail:                  g.handleOrderDetail,
 		APISoldOrders:                   g.handleSoldOrders,
+		APISoldOrdersStandard:           g.handleSoldOrdersStandard,
 		APIConsign:                      g.handleConsign,
 		APIFreeShipping:                 g.handleFreeShipping,
 		APIAdjustPrice:                  g.handleAdjustPrice,
 		APIRateList:                     g.handleRateList,
 		APIRateCreate:                   g.handleRateCreate,
+		APIRequireFlower:                g.handleRequireFlower,
 		APIPolish:                       g.handlePolish,
 		APIPolishBackup:                 g.handlePolish,
 		APIDownShelf:                    g.handleDownShelf,
@@ -246,6 +249,9 @@ func (g *Gateway) blacklistHandler(action string) handlerFunc {
 // handleSoldOrders 分页返回当前卖家的已售订单，最新订单在前。
 // 砍价且尚未刀成的待发货订单带有 SKIP_PIN 按钮，客户端据此识别砍价订单。
 func (g *Gateway) handleSoldOrders(acct *account, data map[string]any) ([]string, any) {
+	if acct.merchantSoldDenied {
+		return failure(RetPermissionDenied)
+	}
 	// sold 保存当前卖家的全部订单，按创建时间倒序。
 	var sold []*Order
 	// index 从最新订单向最早订单遍历。
@@ -266,11 +272,16 @@ func (g *Gateway) handleSoldOrders(acct *account, data map[string]any) ([]string
 		if order.Bargain && !order.BargainFormed && order.Status == OrderPendingShip {
 			buttons = append(buttons, map[string]any{"tradeAction": "SKIP_PIN", "name": "免拼发货"})
 		}
+		// common 是订单主信息；结束时间沿用真实接口的 UTC+8 文本格式。
+		common := map[string]any{
+			"orderId": order.ID, "itemId": order.ItemID, "orderStatus": order.Status.soldLabel(),
+			"inRefund": false, "orderCreateTime": strconv.FormatInt(order.CreatedAt.UnixMilli(), 10),
+		}
+		if !order.CompletedAt.IsZero() {
+			common["finishTime"] = order.CompletedAt.In(time.FixedZone("Xianyu+08", 8*60*60)).Format(time.DateTime)
+		}
 		rows = append(rows, map[string]any{
-			"commonData": map[string]any{
-				"orderId": order.ID, "itemId": order.ItemID, "orderStatus": order.Status.soldLabel(),
-				"inRefund": false, "orderCreateTime": strconv.FormatInt(order.CreatedAt.UnixMilli(), 10),
-			},
+			"commonData":  common,
 			"buyerInfoVO": map[string]any{"buyerId": order.BuyerID, "userNick": order.BuyerNick},
 			"priceVO":     map[string]any{"totalPrice": order.Amount, "buyNum": strconv.Itoa(order.Quantity)},
 			"rightVO":     map[string]any{"btnList": buttons},
@@ -401,6 +412,20 @@ func (g *Gateway) handleRateCreate(acct *account, data map[string]any) ([]string
 	}
 	order.SellerRated = true
 	order.SellerFeedback = dataString(data, "feedback")
+	return success(map[string]any{})
+}
+
+// handleRequireFlower 向买家索要小红花：只有卖家名下已完成的订单可以求花，且同一订单只能求一次；成功时累加求花次数供测试断言。
+func (g *Gateway) handleRequireFlower(acct *account, data map[string]any) ([]string, any) {
+	// order 是请求求花的订单。
+	order := g.sellerOrder(acct, dataString(data, "orderId"))
+	if order == nil {
+		return failure(RetOrderNotFound)
+	}
+	if order.Status != OrderCompleted || order.FlowerRequests > 0 {
+		return failure(RetFlowerNotAllowed)
+	}
+	order.FlowerRequests++
 	return success(map[string]any{})
 }
 

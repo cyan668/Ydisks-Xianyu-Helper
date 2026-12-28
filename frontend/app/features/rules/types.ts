@@ -48,6 +48,8 @@ export interface RulesProps {
   // auditPanel 是应用壳按需注入的规则日志面板；缺省时“规则日志”页签只显示不可用提示。
   // 面板体积较大，由应用壳懒加载后注入，避免规则页分片超出体积预算。
   auditPanel?: ComponentType<AutomationAuditPanelProps>;
+  // itemGroupPanel 是应用壳按需注入的商品分组 Agent 配置区块；缺省时 Agent 页签不显示分组配置。
+  itemGroupPanel?: ComponentType;
   // libraryImageChooser 是应用壳按需注入的图片库选择器；缺省时图片回复只能填写外链。
   libraryImageChooser?: LibraryImageChooserComponent;
   // cardCreateDialog 是应用壳按需注入的新建卡密弹窗；缺省时发货规格里不显示“新建卡密”入口。
@@ -166,7 +168,7 @@ export interface RulesDataOptions {
   automationPage: number;
   // automationPageSize 是当前自动化规则分页大小。
   automationPageSize: number;
-  // setSelectedAccountId 用于在参考数据加载后选择首个账号。
+  // setSelectedAccountId 仅在首次加载参考数据时回填首个账号，并在已选账号被删除时回退为全部账号。
   setSelectedAccountId: Dispatch<SetStateAction<string>>;
   // onAutomationPageChange 接收服务端修正后的有效页码。
   onAutomationPageChange?: (page: number) => void;

@@ -73,12 +73,15 @@ func NewAgentReplier(cookieID string, store *db.Store, delivery ReplyDelivery, l
 }
 
 // Reply 实现 APIReplier：返回 nil 表示不接手；返回 Skip 表示已接手且已自行发送。
+//
+// 配置选择：按 (账号, 商品) 查所属分组，分组已配置 Agent（启用且地址非空）时使用分组配置；
+// 分组未配置、商品未分组或消息无商品标识时回退账号级配置（per-account agent_reply_settings）。
 func (a *AgentReplier) Reply(ctx context.Context, m ChatMessage) (*ReplyResult, error) {
 	if a == nil || a.store == nil || a.store.AgentReply == nil || a.delivery == nil || m.ChatID == "" {
 		return nil, nil
 	}
 	// cfg、err 保存包含已解密令牌的运行时配置；未配置返回 nil 让后续规则接管。
-	cfg, err := a.store.AgentReply.RuntimeConfig(ctx, a.cookieID)
+	cfg, err := a.runtimeConfig(ctx, m)
 	if errors.Is(err, db.ErrNotFound) {
 		return nil, nil
 	}
@@ -103,6 +106,23 @@ func (a *AgentReplier) Reply(ctx context.Context, m ChatMessage) (*ReplyResult, 
 	return a.runTurn(turnCtx, m, cfg)
 }
 
+// runtimeConfig 选择本轮使用的 Agent 运行时配置：消息带商品标识、商品已分组且分组已配置
+// Agent（启用且地址非空）时返回分组配置；分组只是商品标签、尚未配置 Agent 时不拦截，
+// 与未分组、消息无商品标识一样回退账号级配置，未配置时返回 db.ErrNotFound。
+func (a *AgentReplier) runtimeConfig(ctx context.Context, m ChatMessage) (db.AgentReplyRuntime, error) {
+	if strings.TrimSpace(m.ItemID) != "" && a.store.ItemGroups != nil {
+		// groupCfg、found、err 保存商品所属分组的运行时配置、商品是否已分组及查询错误。
+		groupCfg, found, err := a.store.ItemGroups.RuntimeConfigForItem(ctx, a.cookieID, m.ItemID)
+		if err != nil {
+			return db.AgentReplyRuntime{}, err
+		}
+		if found && groupCfg.Enabled && strings.TrimSpace(groupCfg.EndpointURL) != "" {
+			return groupCfg, nil
+		}
+	}
+	return a.store.AgentReply.RuntimeConfig(ctx, a.cookieID)
+}
+
 // agentModelDefaultPrompt 是 openai/anthropic 协议未配置系统提示词时使用的内置客服提示词；
 // 与全场景客服共用“不可覆盖的承诺边界”，避免模型口头承诺价格、退款或赔偿。
 const agentModelDefaultPrompt = `你是闲鱼店铺的自动客服。请简短友好地回复买家，通常一两句话，不要编造信息；
@@ -119,7 +139,8 @@ func (a *AgentReplier) replyViaModel(ctx context.Context, m ChatMessage, cfg db.
 		return nil, nil
 	}
 	// client、clientErr 是按用户配置地址构造的受限 HTTP 客户端；地址被出站策略拒绝时不接手。
-	client, clientErr := netguard.ConfiguredEndpointHTTPClient(cfg.EndpointURL, cfg.RequestTimeout)
+	// 非流式模型要等整段回复生成完才返回响应头，所以响应头超时与单次请求超时一致，避免被默认的 10 秒先掐断。
+	client, clientErr := netguard.ConfiguredEndpointHTTPClientWithTimeouts(cfg.EndpointURL, cfg.RequestTimeout, cfg.RequestTimeout)
 	if clientErr != nil {
 		return nil, fmt.Errorf("模型地址无效（Agent）: %w", clientErr)
 	}
@@ -136,6 +157,7 @@ func (a *AgentReplier) replyViaModel(ctx context.Context, m ChatMessage, cfg db.
 		}
 		prompt = appendOrderContext(prompt, stages, available)
 	}
+	prompt = appendAgentItemContext(prompt, a.itemContext(ctx, m))
 	// userText、images 是本轮买家输入（合并批次时是合并后的文字与最近的图片）：图片随请求发送，文字部分不再只是占位符。
 	userText, images := modelUserInput(m)
 	// completion、err 保存模型结果及调用错误。
@@ -199,6 +221,10 @@ func (a *AgentReplier) runTurn(ctx context.Context, m ChatMessage, cfg db.AgentR
 	request := a.messageRequest(m)
 	if cfg.OrderContextEnabled {
 		request.OrderContext = a.orderContext(ctx, m)
+	}
+	// item 是会话关联的本地商品摘要；没有商品标识时为空，不携带 item 字段。
+	if item := a.itemContext(ctx, m); item != nil {
+		request.Item = &agentclient.Item{ID: item.ID, Title: item.Title, Price: item.Price}
 	}
 	// started 是对话开始时刻，用于输出耗时摘要。
 	started := time.Now()
@@ -343,7 +369,7 @@ func agentMessages(m ChatMessage) []agentclient.Message {
 
 // pollRequest 由上一个请求派生 poll 事件：保留标识，不再携带买家、消息与订单阶段。
 func (a *AgentReplier) pollRequest(previous agentclient.Request) agentclient.Request {
-	previous.Event, previous.Buyer, previous.Message, previous.OrderContext = agentclient.EventPoll, nil, nil, nil
+	previous.Event, previous.Buyer, previous.Message, previous.OrderContext, previous.Item = agentclient.EventPoll, nil, nil, nil, nil
 	previous.Messages, previous.ReplacesTurnID = nil, ""
 	return previous
 }

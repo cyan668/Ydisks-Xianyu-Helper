@@ -36,8 +36,10 @@ type ReplyResult struct {
 	RuleSnapshot string
 	// FallbackSegments 是按已核实分隔符拆分、逐段发送的兜底文字。
 	FallbackSegments []string
-	// NotifyManual 表示命中的关键词规则要求通知人工客服，并让会话进入人工介入暂停窗口。
+	// NotifyManual 表示关键词或 AI 要求通知人工客服，并按账号设置暂停会话。
 	NotifyManual bool
+	// NotifyTrigger 是 NotifyManual 的触发来源（ManualTriggerKeyword 或 ManualTriggerAI）；为空按关键词处理。
+	NotifyTrigger string
 	// Persist 是回复确认可以发送（本轮未被新消息顶替、已提交）之后、发送之前执行的本地持久化，例如保存 AI 对话历史。
 	// 被顶替而放弃发送的回复不会执行它，所以被中断的生成不会在历史里留下“已回答”的记录。返回错误则不发送回复。
 	Persist func(ctx context.Context) error
@@ -252,7 +254,7 @@ func (r *ReplyService) Handle(ctx context.Context, m ChatMessage) (replyErr erro
 	if gate.skipAll() {
 		// 即使暂停全部，买家仍可请求人工；该分支不会发送规则回复。
 		if res := r.keywordReply(ctx, m); res != nil && res.NotifyManual {
-			r.requestManualReply(ctx, m)
+			r.requestManualReply(ctx, m, ManualTriggerKeyword)
 		}
 		r.logger.DebugContext(ctx, "人工接管期间跳过全部自动回复", "chat_id", m.ChatID)
 		return nil
@@ -284,11 +286,7 @@ func (r *ReplyService) Handle(ctx context.Context, m ChatMessage) (replyErr erro
 		}
 		return nil
 	}
-	if res.NotifyManual {
-		// 本条固定确认语可先送达；随后持久化转人工，空回复或失败也会执行。
-		defer r.requestManualReply(ctx, m)
-	}
-	if res.Skip {
+	if res.Skip && !res.NotifyManual {
 		if m.Turn.Superseded() {
 			r.logger.DebugContext(ctx, "回复轮次已被买家新消息顶替，旧轮次结束", "reply_source", res.Source)
 			return nil
@@ -306,6 +304,14 @@ func (r *ReplyService) Handle(ctx context.Context, m ChatMessage) (replyErr erro
 	latestGate, gateErr := readReplyGateWithTracker(sendCtx, r.store, r.manualTakeover, r.cookieID, m.ChatID, m.ObservedAt)
 	if gateErr != nil || latestGate.skipAll() || latestGate.skipGenerative() && isGenerativeReply(res.Source) {
 		return gateErr
+	}
+	if res.NotifyManual {
+		// 先提交有效轮次并复核人工介入，再安排转人工；本条确认语不被自己的暂停拦住。
+		// 仅含标记或发送失败时仍需通知，普通空回复则不触发接管。
+		defer r.requestManualReply(sendCtx, m, res.NotifyTrigger)
+		if res.Skip {
+			return nil
+		}
 	}
 	if res.Persist != nil {
 		// persistErr 是提交后的本地持久化错误（例如保存 AI 对话历史）；失败时不发送，避免历史与买家所见不一致。

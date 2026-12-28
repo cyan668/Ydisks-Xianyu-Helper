@@ -44,7 +44,14 @@ func readReplyGateWithTracker(ctx context.Context, store *db.Store, tracker *man
 	return manualTakeoverGate{paused: true, scopeAll: setting.Scope == db.ManualTakeoverScopeAll}, nil
 }
 
-// ChatManualRequest 是买家消息命中“通知人工”关键词规则后交给业务层的非敏感通知摘要。
+const (
+	// ManualTriggerKeyword 表示“请求人工客服”由关键词规则触发。
+	ManualTriggerKeyword = "keyword"
+	// ManualTriggerAI 表示“请求人工客服”由 AI 回复自行判断触发。
+	ManualTriggerAI = "ai"
+)
+
+// ChatManualRequest 是关键词或 AI 请求人工介入时交给业务层的通知摘要。
 type ChatManualRequest struct {
 	// AccountID 是收到消息的卖家账号标识。
 	AccountID string
@@ -58,6 +65,8 @@ type ChatManualRequest struct {
 	ItemID string
 	// Text 是买家原话，用于让人工客服判断紧急程度；不含任何凭证。
 	Text string
+	// Trigger 区分关键词与 AI 转人工，供通知端选择标题。
+	Trigger string
 }
 
 // chatManualRequestHandler 是业务处理器可选实现的“请求人工客服”通知端口；实现方负责通知渠道选择和失败降级。
@@ -79,11 +88,18 @@ func (g manualTakeoverGate) skipAll() bool { return g.paused && g.scopeAll }
 // skipGenerative 判断本次是否跳过 Agent 与 AI 生成式回复；两种暂停范围都包含它们。
 func (g manualTakeoverGate) skipGenerative() bool { return g.paused }
 
-// requestManualReply 在命中“通知人工”关键词后让会话进入人工介入窗口，并在去重窗口内最多发送一次通知。
+// requestManualReply 在 ctx 对应的轮次结束时，为 m 所属会话记录接管。trigger 未指定时按关键词通知。
 // 通知失败只记录日志，不影响本条消息的回复结果。
-func (r *ReplyService) requestManualReply(ctx context.Context, m ChatMessage) {
+func (r *ReplyService) requestManualReply(ctx context.Context, m ChatMessage, trigger string) {
 	if strings.TrimSpace(m.ChatID) == "" {
 		return
+	}
+	if trigger == "" {
+		trigger = ManualTriggerKeyword
+	}
+	if r.manualTakeover != nil {
+		// 在写库前挡住更早的在途生成；手动恢复后的新消息仍以持久化状态为准。
+		r.manualTakeover.markManual(m.ChatID, r.manualTakeover.now())
 	}
 	if r.store != nil && r.store.Chats != nil {
 		// key 保留买家消息稳定标识；无标识时按本次接纳时刻与会话区分。
@@ -97,9 +113,9 @@ func (r *ReplyService) requestManualReply(ctx context.Context, m ChatMessage) {
 		persistCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replyRecordPersistTimeout)
 		defer cancel()
 		ctx = persistCtx
-		// err 保存关键词触发后的持久化转人工状态，不影响旁路通知尝试。
+		// err 记录保存会话接管状态时的故障，不影响旁路通知尝试。
 		if err := r.store.Chats.RecordManualReply(ctx, r.cookieID, m.ChatID, "handoff:"+m.ChatID+":"+key, now, now); err != nil {
-			r.logger.WarnContext(ctx, "保存关键词转人工接管失败", "err", err)
+			r.logger.WarnContext(ctx, "保存转人工接管失败", "err", err)
 		}
 	}
 	if r.manualTakeover != nil {
@@ -120,7 +136,7 @@ func (r *ReplyService) requestManualReply(ctx context.Context, m ChatMessage) {
 		return
 	}
 	// err 保存通知发送失败原因；通知是旁路，不阻断回复。
-	if err := notifier.RequestManualReply(ctx, ChatManualRequest{AccountID: r.cookieID, ChatID: m.ChatID, BuyerID: m.SenderUserID, BuyerName: m.SenderName, ItemID: m.ItemID, Text: m.Text}); err != nil {
+	if err := notifier.RequestManualReply(ctx, ChatManualRequest{AccountID: r.cookieID, ChatID: m.ChatID, BuyerID: m.SenderUserID, BuyerName: m.SenderName, ItemID: m.ItemID, Text: m.Text, Trigger: trigger}); err != nil {
 		r.logger.WarnContext(ctx, "发送买家请求人工客服通知失败", "err", err)
 		return
 	}

@@ -52,6 +52,14 @@ func outgoingOrigin(ctx context.Context) OutgoingOrigin {
 	return origin
 }
 
+// outgoingMessageKeyContextKey 隔离本地待发送消息键，供出站观察与回显关联。
+type outgoingMessageKeyContextKey struct{}
+
+// WithOutgoingMessageKey 返回携带去空白关联键 key 的派生上下文，沿用 ctx 的取消边界，避免回显重复落库。
+func WithOutgoingMessageKey(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, outgoingMessageKeyContextKey{}, strings.TrimSpace(key))
+}
+
 // outgoingMessageKey 返回本地发送管线固定的消息关联键，空值保持历史观察行为。
 func outgoingMessageKey(ctx context.Context) string {
 	// key 不包含正文，仅用于人工消息与回显的幂等关联。

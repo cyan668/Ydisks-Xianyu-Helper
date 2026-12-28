@@ -1,7 +1,7 @@
 import type { AccountDetail,AccountTaskSettings,AccountTaskSummary } from './api';
 
 /** 账号任务类型。 */
-export type AccountTaskType = 'auto_rate' | 'auto_polish';
+export type AccountTaskType = 'auto_rate' | 'auto_polish' | 'auto_flower';
 
 /** AccountAutomation Hook 的输入参数。 */
 export type AccountAutomationOptions = {
@@ -15,6 +15,8 @@ export type AccountAutomationOptions = {
 export type AccountAutomationState = {
   /** 账号任务设置草稿。 */
   form: AccountTaskSettings;
+  /** 最近一次手动保存已成功且草稿未再改动。 */
+  saved: boolean;
   /** 初始设置加载状态。 */
   loading: boolean;
   /** 保存设置状态。 */
