@@ -23,6 +23,10 @@ func (e *automationActionExecutor) sendCardWithProof(ctx context.Context, task T
 	if blockErr := e.ensureBuyerAllowed(ctx, task); blockErr != nil {
 		return actionExecutionResult{}, blockErr
 	}
+	// orderErr 在任何类型的卡密分配之前复核手工订单，包含静态、数据和外部卡组。
+	if orderErr := e.checkManualOrder(ctx, task); orderErr != nil {
+		return actionExecutionResult{}, orderErr
+	}
 	if !actionMatchesOrderSpec(task, action) {
 		return actionExecutionResult{}, nil
 	}

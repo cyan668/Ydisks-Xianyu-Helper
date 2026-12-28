@@ -54,6 +54,12 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous, officialSta
 	if err != nil {
 		t.Fatal(err)
 	}
+	if previous == 64 {
+		// err 只回滚新定制迁移，保证已有的 64 账本确实参与升级。
+		if _, err := custom.DownTo(ctx, 64); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if previous < 64 {
 		// err 将测试库还原到没有独立定制来源的版本。
 		if _, err := custom.DownTo(ctx, 0); err != nil {
@@ -99,6 +105,9 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous, officialSta
 	}
 	// uid、cid 为隔离数据库中的虚构用户与账号。
 	uid, cid := seedAccount(t, target.store)
+	// 多规格商品和商品专属关键词一起跨过官方、定制的重号区间，核对归属和组合不混淆。
+	migrationFixtureExec(t, database, `INSERT INTO item_info(cookie_id,item_id,item_title,is_multi_spec,item_detail) VALUES(?,'item','fixture',1,'{"sku":["red","large"]}')`, cid)
+	migrationFixtureExec(t, database, `INSERT INTO keywords(cookie_id,keyword,reply,item_id,keyword_expressions,match_type) VALUES(?,'fixture','test-reply','item','["a","b"]','contains')`, cid)
 	// err 使用生产仓储写入三方言必需的会话列。
 	if err := target.store.Chats.UpsertSession(ctx, ChatSession{CookieID: cid, ChatID: "history-chat", BuyerID: "fixture-buyer"}); err != nil {
 		t.Fatal(err)
@@ -137,9 +146,10 @@ func verifyHistoryUpgrade(t *testing.T, target testTarget, previous, officialSta
 	if err != nil || officialVersion != 80 {
 		t.Fatalf("官方账本 %d: %v", officialVersion, err)
 	}
-	// customVersion、err 验证定制 59–63 保留原编号并执行了设置归一迁移。
+	migrationFixtureCount(t, database, `SELECT COUNT(*) FROM item_info i JOIN keywords k ON i.cookie_id=k.cookie_id AND i.item_id=k.item_id WHERE i.item_id='item' AND i.is_multi_spec=1 AND i.item_detail='{"sku":["red","large"]}' AND k.keyword='fixture' AND k.reply='test-reply' AND k.keyword_expressions='["a","b"]' AND k.match_type='contains'`, 1)
+	// customVersion、err 验证原定制编号不变且独立付款防重事实已就绪。
 	customVersion, err := custom.GetDBVersion(ctx)
-	if err != nil || customVersion != 64 {
+	if err != nil || customVersion != 65 {
 		t.Fatalf("定制账本 %d: %v", customVersion, err)
 	}
 	for _, query := range []string{ // query 检查原通知渠道、绑定和待发送队列独立保留。

@@ -67,3 +67,7 @@ Click the "Inventory records" icon in the list's action column to open the **Inv
 - Status **sold** means the send was confirmed. **Pending check** (`reserved`) means the send result was uncertain and needs manual verification; do not resend blindly.
 - Stock deduction and the ledger entry are written in one transaction. Cards sent before the ledger existed are not listed.
 - Records are visible only to the owning user. The cards sent for one order can also be viewed in Orders (see [Orders](Orders)).
+
+## Duplicate deliveries and invalid responses
+
+Once a paid action starts, changing or deleting a rule does not let the same account and order claim stock automatically a second time. Check the original receipt, ownership and current order state before manual redelivery. HTML, truncated objects or arrays, empty or boolean values, explicit failures and unrecognized JSON responses are not sent to buyers. Specify the exact extraction path for a custom response.

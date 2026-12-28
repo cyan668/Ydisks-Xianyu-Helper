@@ -68,6 +68,16 @@ func (c *Center) authorizeWebSocketSellerTask(ctx context.Context, task Task) (T
 	}
 	switch task.OrderRole {
 	case OrderRoleSeller:
+		if isWebSocketShippingTask(task) && task.OrderID != "" && c != nil && c.store != nil && c.store.Orders != nil {
+			// local、err 在事件回填前阻止跨账号、商品或收件人的已有订单被覆盖；首次推送允许本地尚无订单。
+			local, err := c.store.Orders.Get(ctx, task.OrderID)
+			if err != nil && !errors.Is(err, db.ErrNotFound) {
+				return task, false, "", err
+			}
+			if err == nil && conflictsWithOrder(task, local) {
+				return task, false, "order_identity_mismatch", nil
+			}
+		}
 		return task, true, "", nil
 	case OrderRoleBuyer:
 		return task, false, "explicit_buyer_role", nil

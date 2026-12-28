@@ -15,6 +15,10 @@ func (e *automationActionExecutor) checkDeliveryExecution(ctx context.Context, t
 	if err := checkRunExecution(ctx); err != nil {
 		return err
 	}
+	// orderErr 把人工预检和实际扣库存之间发生的状态变化拦截在副作用前。
+	if orderErr := e.checkManualOrder(ctx, task); orderErr != nil {
+		return orderErr
+	}
 	return e.ensureBuyerAllowed(ctx, task)
 }
 

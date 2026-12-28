@@ -97,6 +97,14 @@ func (c *Center) prepareManualDeliveryTask(ctx context.Context, order *db.Order)
 		ForceConfirmShipment: true,
 		Raw:                  map[string]any{"manual": true},
 	}
+	// local、readErr 在回写前拒绝原订单身份变化；兼容独立调用方首次提供、尚未入库的订单，由准备阶段补齐。
+	local, readErr := c.store.Orders.Get(ctx, task.OrderID)
+	if readErr != nil && !errors.Is(readErr, db.ErrNotFound) {
+		return Task{}, readErr
+	}
+	if readErr == nil && conflictsWithOrder(task, local) {
+		return Task{}, errors.New("订单身份已变化，请刷新后核对")
+	}
 	// preparedTask、prepareErr 保存订单详情补全后的任务和失败原因。
 	preparedTask, prepareErr := c.prepareTask(ctx, task)
 	if prepareErr != nil {
@@ -340,6 +348,9 @@ func (c *Center) replayDeliveryProof(ctx context.Context, task Task, run *db.Aut
 		replayReason := "人工补发失败，外部结果可能未知: " + replayErr.Error()
 		// releaseErr 保存释放当前补发代次的条件更新错误。
 		releaseErr := c.store.Automation.ReleaseDeliveryReplay(releaseCtx, run.ID, run.AttemptCount, "needs_review", replayReason)
+		if releaseErr == nil {
+			c.notifyRunNeedsReview(releaseCtx, *run, replayReason)
+		}
 		if releaseErr != nil {
 			replayErr = errors.Join(replayErr, fmt.Errorf("恢复订单内容补发状态: %w", releaseErr))
 		}
